@@ -62,7 +62,7 @@ VIPS = {
 }
 
 PAYMENTS = {
-    "usdt": f"💎 *CRYPTO USDT (TRC20)*\nSend to:\n`{USDT}`\nNetwork: TRC20 - NOT Binance Pay, send on-chain\n\n*AUTOMATIC:* Send BOTH here:\n1️⃣ Screenshot of payment\n2️⃣ Transaction Hash (TXID)\n\nBot will verify + approve you instantly.",
+    "usdt": f"💎 *CRYPTO USDT (TRC20)*\n\n📷 *Scan QR above* or copy address below:\n`{USDT}`\nNetwork: TRC20 - NOT Binance Pay, send on-chain\n\n*AUTOMATIC:* Send BOTH here:\n1️⃣ Screenshot of payment\n2️⃣ Transaction Hash (TXID)\n\nBot will verify + approve you instantly.",
     "paypal": f"🅿️ *PAYPAL*\nSend to:\n`{PAYPAL}`\nFriends & Family\n\nSend screenshot + Email",
     "skrill": f"💳 *SKRILL*\nSend to:\n`{SKRILL}`\n\nSend screenshot + Email",
     "bank": "🏦 *BANK TRANSFER*\nContact Admin for Bank Details\n\nSend screenshot + Reference",
@@ -85,6 +85,17 @@ def send(chat_id, text, keyboard=None):
     if not r.get("ok"):
         data.pop("parse_mode", None)
         r = api("sendMessage", data)
+    return r
+
+def send_qr(chat_id, text, keyboard=None):
+    qr_url = f"https://api.qrserver.com/v1/create-qr-code/?size=400x400&data={USDT}"
+    data = {"chat_id": chat_id, "photo": qr_url, "caption": text, "parse_mode": "Markdown"}
+    if keyboard:
+        data["reply_markup"] = {"inline_keyboard": keyboard}
+    r = api("sendPhoto", data)
+    if not r.get("ok"):
+        data.pop("parse_mode", None)
+        r = api("sendPhoto", data)
     return r
 
 def edit(chat_id, msg_id, text, keyboard=None):
@@ -303,7 +314,7 @@ def handle_update(upd):
             vip_key = user_state.get(chat_id, {}).get("vip", "gold")
             plan_idx = user_state.get(chat_id, {}).get("plan_idx", 0)
             if pay_key == "usdt":
-                edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\n👇 *Now send BOTH: Screenshot + TXID*", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
+                send_qr(chat_id, f"{PAYMENTS[pay_key]}\n\n👇 *Now send BOTH: Screenshot + TXID*", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
             else:
                 edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
         elif data.startswith("back_to_pay_"):
