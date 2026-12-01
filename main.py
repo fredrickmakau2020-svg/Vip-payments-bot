@@ -112,6 +112,28 @@ def send(chat_id, text, keyboard=None):
         r = api("sendMessage", data)
     return r
 
+def send_with_bottom_menu(chat_id, text, keyboard=None):
+    # Bottom persistent keyboard like in your screenshot
+    bottom = {
+        "keyboard": [
+            [{"text": "📋 Plans"}, {"text": "📊 Status"}],
+            [{"text": "🎟️ Redeem Code"}, {"text": "📚 Archives"}],
+            [{"text": "🆘 Support"}]
+        ],
+        "resize_keyboard": True,
+        "is_persistent": True
+    }
+    # If we also have inline buttons, we need to send bottom first, then inline message
+    # Simplest: send text with bottom menu, then if inline needed, send it as second message is handled by caller
+    data = {"chat_id": chat_id, "text": text, "parse_mode": "Markdown", "reply_markup": bottom}
+    r = api("sendMessage", data)
+    if not r.get("ok"):
+        data.pop("parse_mode", None)
+        r = api("sendMessage", data)
+    if keyboard:
+        send(chat_id, "👇 Choose below:", keyboard)
+    return r
+
 def send_qr(chat_id, text, keyboard=None):
     qr_url = f"https://api.qrserver.com/v1/create-qr-code/?size=400x400&data={USDT}"
     data = {"chat_id": chat_id, "photo": qr_url, "caption": text, "parse_mode": "Markdown"}
@@ -265,6 +287,16 @@ def auto_approve(chat_id, username=""):
     grant_vip(chat_id, vip_key, plan, days, "USDT")
     send(ADMIN_ID, f"🤖 *AUTO-APPROVED USDT*\nUser: @{username} ({chat_id})\nPlan: {plan}\nTX: {s.get('usdt_tx','')}\nScreenshot was sent")
 
+def show_status(chat_id):
+    subs = load_subs()
+    info = subs.get(str(chat_id))
+    if not info:
+        send(chat_id, "📊 *YOUR STATUS*\n\n❌ You are not in VIP yet.\n\nTap 📋 Plans to join.")
+        return
+    exp = datetime.datetime.fromisoformat(info["expiry"])
+    left = (exp - datetime.datetime.now()).days
+    send(chat_id, f"📊 *YOUR STATUS*\n\n✅ Active VIP\nPlan: *{info['plan']}*\nExpires: *{exp.strftime('%d %b %Y')}*\nDays Left: *{left} days*\n\nTap 📋 Plans to renew.")
+
 user_state = {}
 
 def handle_update(upd):
@@ -276,7 +308,25 @@ def handle_update(upd):
         has_photo = "photo" in msg
         is_admin = str(chat_id) == str(ADMIN_ID)
 
-        # ADMIN GENCODE
+        # --- BOTTOM MENU BUTTONS ---
+        if text in ["📋 Plans", "Plans"]:
+            user_state[chat_id] = {}
+            send_with_bottom_menu(chat_id, WELCOME, vip_keyboard())
+            return
+        if text in ["📊 Status", "Status"]:
+            show_status(chat_id)
+            return
+        if text in ["🎟️ Redeem Code", "Redeem Code"]:
+            user_state[chat_id] = {"awaiting_code": True}
+            send(chat_id, REDEEM_TEXT, [[{"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
+            return
+        if text in ["📚 Archives", "Archives"]:
+            send(chat_id, ARCHIVES_TEXT, [[{"text": "📚 Open VIP Archives", "url": ARCHIVES_LINK}], [{"text": "👑 Join VIP Now", "callback_data": "back_vips"}]])
+            return
+        if text in ["🆘 Support", "Support"]:
+            send(chat_id, HELP_TEXT, [[{"text": "💬 Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}]])
+            return
+
         if text.startswith("/gencode") and is_admin:
             parts = text.split()
             if len(parts) < 3:
@@ -307,9 +357,11 @@ def handle_update(upd):
             return
         if text == "/start":
             user_state[chat_id] = {}
-            send(chat_id, WELCOME, vip_keyboard())
+            send_with_bottom_menu(chat_id, WELCOME, vip_keyboard())
         elif text == "/help":
             send(chat_id, HELP_TEXT, [[{"text": "💬 Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}, {"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
+        elif text == "/status":
+            show_status(chat_id)
         elif text.startswith("/redeem"):
             parts = text.split()
             if len(parts) >= 2:
