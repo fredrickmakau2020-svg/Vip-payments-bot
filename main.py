@@ -1,4 +1,4 @@
-import os, time, threading, requests
+import os, time, threading, requests, json, datetime
 from flask import Flask, request
 
 TOKEN = os.environ.get("BOT_TOKEN")
@@ -68,6 +68,29 @@ def pay_keyboard():
 def approve_keyboard(user_id):
     return [[{"text": "✅ Approve", "callback_data": f"approve_{user_id}"}, {"text": "❌ Decline", "callback_data": f"decline_{user_id}"}]]
 
+# --- VIP CHANNELS + SUBS ---
+def load_subs():
+    try:
+        with open("subs.json") as f: return json.load(f)
+    except: return {}
+def save_subs(d):
+    with open("subs.json","w") as f: json.dump(d,f)
+
+def get_days(plan):
+    if "3 Days" in plan: return 3
+    if "1 Week" in plan: return 7
+    if "1 Month" in plan: return 30
+    return 7
+
+def get_groups_for_vip(vip_key):
+    g = {
+        "gold": [os.environ.get("GOLD_CHANNEL_ID")],
+        "single": [os.environ.get("SINGLE_CHANNEL_ID")],
+        "classic": [os.environ.get("CLASSIC_CHANNEL_ID")],
+        "all": [os.environ.get("GOLD_CHANNEL_ID"), os.environ.get("SINGLE_CHANNEL_ID"), os.environ.get("CLASSIC_CHANNEL_ID")],
+    }
+    return [x for x in g.get(vip_key,[]) if x]
+
 user_state = {}
 
 def handle_update(upd):
@@ -82,11 +105,10 @@ def handle_update(upd):
         elif text.startswith("/"):
             pass
         else:
-            # Proof
             s = user_state.get(chat_id, {})
             vip = VIPS.get(s.get("vip", ""), {})
             api("forwardMessage", {"chat_id": ADMIN_ID, "from_chat_id": chat_id, "message_id": msg["message_id"]})
-            send(ADMIN_ID, f"💰 NEW PAYMENT\nUser: @{username} ({chat_id})\nVIP: {vip.get('name','Unknown')}\nPlan: {s.get('plan')}\nMethod: {s.get('payment')}\nProof: {text}", approve_keyboard(chat_id))
+            send(ADMIN_ID, f"💰 NEW PAYMENT\nUser: @{username} ({chat_id})\nVIP: {vip.get('name','Unknown')}\nPlan: {s.get('plan')}\nMethod: {s.get('payment')}\nProof: {msg.get('caption','') or text}", approve_keyboard(chat_id))
             send(chat_id, "📩 Proof received! Admin will approve you shortly.")
 
     if "callback_query" in upd:
@@ -120,8 +142,21 @@ def handle_update(upd):
 
         elif data.startswith("approve_"):
             tid = int(data.split("_")[1])
-            send(tid, "✅ Payment Approved! Welcome to VIP 👑\nAdmin will send you the VIP group link shortly.")
-            edit(chat_id, msg_id, "✅ Approved!")
+            s = user_state.get(tid, {})
+            vip_key = s.get("vip","gold")
+            plan = s.get("plan","")
+            days = get_days(plan)
+            expiry = datetime.datetime.now() + datetime.timedelta(days=days)
+            subs = load_subs()
+            subs[str(tid)] = {"vip": vip_key, "plan": plan, "expiry": expiry.isoformat(), "reminded": False, "groups": get_groups_for_vip(vip_key)}
+            save_subs(subs)
+            links_text = ""
+            for gid in get_groups_for_vip(vip_key):
+                r = api("createChatInviteLink", {"chat_id": int(gid), "member_limit": 1, "expire_date": int(expiry.timestamp())})
+                if r.get("result"): links_text += r["result"]["invite_link"] + "\n"
+            if not links_text: links_text = "Contact admin for link - bot must be admin in channel"
+            send(tid, f"✅ Payment Approved! Welcome 👑\n\nPlan: {plan}\nExpires: {expiry.strftime('%d %b %Y')} ({days} days)\n\n👉 JOIN VIP CHANNEL HERE:\n{links_text}\n\nYou'll get a reminder 1 day before expiry.")
+            edit(chat_id, msg_id, f"✅ Approved! Expires {expiry.strftime('%d %b %Y')}")
 
         elif data.startswith("decline_"):
             tid = int(data.split("_")[1])
@@ -141,6 +176,27 @@ def poll():
             print("Poll error", e)
             time.sleep(3)
 
+def checker():
+    while True:
+        try:
+            subs = load_subs()
+            now = datetime.datetime.now()
+            changed = False
+            for uid, info in list(subs.items()):
+                exp = datetime.datetime.fromisoformat(info["expiry"])
+                if not info.get("reminded") and (exp - now).total_seconds() < 86400 and (exp - now).total_seconds() > 0:
+                    send(int(uid), f"⏰ Reminder: Your VIP expires TOMORROW ({exp.strftime('%d %b %Y')}). Renew now to stay in VIP!")
+                    info["reminded"] = True; changed = True
+                if now > exp:
+                    for gid in info.get("groups",[]):
+                        api("banChatMember", {"chat_id": int(gid), "user_id": int(uid)})
+                        api("unbanChatMember", {"chat_id": int(gid), "user_id": int(uid)})
+                    send(int(uid), "❌ Your VIP has expired and you've been removed. Message admin to renew.")
+                    del subs[uid]; changed = True
+            if changed: save_subs(subs)
+        except Exception as e: print("Checker error", e)
+        time.sleep(3600)
+
 app = Flask(__name__)
 @app.route("/")
 def home():
@@ -148,4 +204,5 @@ def home():
 
 if __name__ == "__main__":
     threading.Thread(target=poll, daemon=True).start()
+    threading.Thread(target=checker, daemon=True).start()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
