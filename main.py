@@ -1,9 +1,11 @@
-import os, time, threading, requests, json, datetime
+import os, time, threading, requests, json, datetime, urllib.parse
 from flask import Flask, request
 
 TOKEN = os.environ.get("BOT_TOKEN")
 ADMIN_ID = os.environ.get("ADMIN_ID")
 BASE = f"https://api.telegram.org/bot{TOKEN}"
+REDIS_URL = os.environ.get("UPSTASH_REDIS_REST_URL")
+REDIS_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN")
 
 PAYPAL = "musaucynthia2025@gmail.com"
 SKRILL = "daily98payments@gmail.com"
@@ -85,12 +87,25 @@ def pay_keyboard(vip_key="gold"):
 def approve_keyboard(user_id):
     return [[{"text": "✅ Approve", "callback_data": f"approve_{user_id}"}, {"text": "❌ Decline", "callback_data": f"decline_{user_id}"}]]
 
+# --- FREE DATABASE (Upstash) ---
 def load_subs():
     try:
+        if REDIS_URL and REDIS_TOKEN:
+            r = requests.get(f"{REDIS_URL}/get/subs", headers={"Authorization": f"Bearer {REDIS_TOKEN}"}, timeout=5).json()
+            if r.get("result"):
+                return json.loads(r["result"])
+            return {}
         with open("subs.json") as f: return json.load(f)
     except: return {}
+
 def save_subs(d):
-    with open("subs.json","w") as f: json.dump(d,f)
+    try:
+        if REDIS_URL and REDIS_TOKEN:
+            val = urllib.parse.quote(json.dumps(d))
+            requests.post(f"{REDIS_URL}/set/subs/{val}", headers={"Authorization": f"Bearer {REDIS_TOKEN}"}, timeout=5)
+            return
+        with open("subs.json","w") as f: json.dump(d,f)
+    except Exception as e: print("Save error", e)
 
 def get_days(plan):
     if "3 Days" in plan: return 3
@@ -137,7 +152,6 @@ def handle_update(upd):
         if data == "back_vips":
             user_state[chat_id] = {}
             edit(chat_id, msg_id, WELCOME, vip_keyboard())
-
         elif data.startswith("back_plans_"):
             vip_key = data.split("_")[2]
             vip = VIPS[vip_key]
@@ -146,7 +160,6 @@ def handle_update(upd):
                 txt += f"• {p}\n"
             txt += "\nChoose duration:"
             edit(chat_id, msg_id, txt, plans_keyboard(vip_key))
-
         elif data.startswith("vip_"):
             vip_key = data.split("_")[1]
             user_state[chat_id] = {"vip": vip_key}
@@ -156,26 +169,22 @@ def handle_update(upd):
                 txt += f"• {p}\n"
             txt += "\nChoose duration:"
             edit(chat_id, msg_id, txt, plans_keyboard(vip_key))
-
         elif data.startswith("plan_"):
             _, vip_key, idx = data.split("_")
             plan = VIPS[vip_key]["plans"][int(idx)]
             user_state[chat_id] = {"vip": vip_key, "plan": plan}
             edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key]['name']}\n{plan}\n\nChoose Payment Method:", pay_keyboard(vip_key))
-
         elif data.startswith("pay_"):
             pay_key = data.split("_")[1]
             if chat_id in user_state:
                 user_state[chat_id]["payment"] = pay_key
             vip_key = user_state.get(chat_id, {}).get("vip", "gold")
             edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}"}]])
-
         elif data.startswith("back_to_pay_"):
             vip_key = data.split("_")[3]
             s = user_state.get(chat_id, {})
             plan = s.get("plan", "")
             edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key]['name']}\n{plan}\n\nChoose Payment Method:", pay_keyboard(vip_key))
-
         elif data.startswith("approve_"):
             tid = int(data.split("_")[1])
             s = user_state.get(tid, {})
@@ -193,7 +202,6 @@ def handle_update(upd):
             if not links_text: links_text = "Contact admin for link - bot must be admin in channel"
             send(tid, f"✅ Payment Approved! Welcome 👑\n\nPlan: {plan}\nExpires: {expiry.strftime('%d %b %Y')} ({days} days)\n\n👉 JOIN VIP CHANNEL HERE:\n{links_text}\n\nYou'll get a reminder 1 day before expiry.")
             edit(chat_id, msg_id, f"✅ Approved! Expires {expiry.strftime('%d %b %Y')}")
-
         elif data.startswith("decline_"):
             tid = int(data.split("_")[1])
             send(tid, "❌ Payment not confirmed. Please contact admin.")
