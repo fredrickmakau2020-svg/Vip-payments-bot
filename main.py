@@ -69,13 +69,21 @@ def send(chat_id, text, keyboard=None):
     data = {"chat_id": chat_id, "text": text, "parse_mode": "Markdown"}
     if keyboard:
         data["reply_markup"] = {"inline_keyboard": keyboard}
-    return api("sendMessage", data)
+    r = api("sendMessage", data)
+    if not r.get("ok"):
+        data.pop("parse_mode", None)
+        r = api("sendMessage", data)
+    return r
 
 def edit(chat_id, msg_id, text, keyboard=None):
     data = {"chat_id": chat_id, "message_id": msg_id, "text": text, "parse_mode": "Markdown"}
     if keyboard:
         data["reply_markup"] = {"inline_keyboard": keyboard}
-    return api("editMessageText", data)
+    r = api("editMessageText", data)
+    if not r.get("ok"):
+        data.pop("parse_mode", None)
+        r = api("editMessageText", data)
+    return r
 
 def vip_keyboard():
     kb = [[{"text": v["name"], "callback_data": f"vip_{k}"}] for k, v in VIPS.items()]
