@@ -1,107 +1,150 @@
-import os
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
-from flask import Flask
-import threading
+import os, time, threading, requests
+from flask import Flask, request
 
 TOKEN = os.environ.get("BOT_TOKEN")
-ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
+ADMIN_ID = os.environ.get("ADMIN_ID")
+BASE = f"https://api.telegram.org/bot{TOKEN}"
 
 PAYPAL = "musaucynthia2025@gmail.com"
 SKRILL = "daily98payments@gmail.com"
 MPESA = "+254721786896 (Cynthia Musau)"
 AIRTEL = "+254732065233"
-USDT_ADDRESS = "TSjpdAzgZEzqpP3BRmqtjDMZVxr2fq2SsF"
+USDT = "TSjpdAzgZEzqpP3BRmqtjDMZVxr2fq2SsF"
 WU_NAME = "Fredrick Muthemba Makau"
 WU_COUNTRY = "Kenya - Nairobi"
 WU_CONTACT = "+254732065233"
-BANK_INFO = "Contact Admin for Bank Details"
 
 VIPS = {
-    "gold": {"name": "🥇 GOLD VIP - BANKER TICKET", "desc": "2-5 Odds Daily. Our strongest, safest ticket.", "plans": {"3 Days - €20": 20, "1 Week - €40": 40, "1 Month - €100": 100}},
-    "single": {"name": "🥈 VALUE SINGLE VIP", "desc": "1 Match A Day. One clean, high-confidence pick.", "plans": {"1 Week - €35": 35, "1 Month - €80": 80}},
-    "classic": {"name": "🥉 CLASSIC VIP - USA SPORTS", "desc": "NBA, MLB & NHL - 2+ Odds Daily.", "plans": {"1 Week - €30": 30, "1 Month - €70": 70}},
-    "all": {"name": "🔥 BEST VALUE - ALL 3 PLANS", "desc": "Gold + Single + Classic. Everything. One price.", "plans": {"1 Week - €69 (Save €36)": 69, "1 Month - €150 (Save €100)": 150}},
+    "gold": {"name": "🥇 GOLD VIP - BANKER TICKET", "desc": "2-5 Odds Daily.", "plans": ["3 Days - €20", "1 Week - €40", "1 Month - €100"]},
+    "single": {"name": "🥈 VALUE SINGLE VIP", "desc": "1 Match A Day.", "plans": ["1 Week - €35", "1 Month - €80"]},
+    "classic": {"name": "🥉 CLASSIC VIP - USA SPORTS", "desc": "NBA, MLB & NHL - 2+ Odds Daily.", "plans": ["1 Week - €30", "1 Month - €70"]},
+    "all": {"name": "🔥 BEST VALUE - ALL 3 PLANS", "desc": "Gold + Single + Classic.", "plans": ["1 Week - €69 (Save €36)", "1 Month - €150 (Save €100)"]},
 }
 
 PAYMENTS = {
-    "usdt": f"💎 CRYPTO USDT (TRC20)\n\nSend to:\n{USDT_ADDRESS}\nNetwork: TRC20\n\nSend screenshot + Transaction Hash",
-    "paypal": f"🅿️ PAYPAL\n\nSend to:\n{PAYPAL}\nUse Friends & Family\n\nSend screenshot + Your PayPal Email",
-    "skrill": f"💳 SKRILL\n\nSend to:\n{SKRILL}\n\nSend screenshot + Your Skrill Email",
-    "bank": f"🏦 BANK TRANSFER\n\n{BANK_INFO}\n\nSend screenshot + Reference",
-    "mobile": f"📱 MOBILE MONEY\n\nM-Pesa (KE): {MPESA}\nAirtel (KE): {AIRTEL}\n\nSend M-Pesa / Airtel Code + Screenshot",
-    "wu": f"🌍 WESTERN UNION / MONEYGRAM\n\nReceiver Name: {WU_NAME}\nCountry: {WU_COUNTRY}\nContact: {WU_CONTACT}\n\nSend:\n1. MTCN Number\n2. Sender Full Name\n3. Country You Sent From\n4. Photo of Receipt",
+    "usdt": f"💎 CRYPTO USDT (TRC20)\nSend to:\n{USDT}\nNetwork: TRC20\n\nSend screenshot + Hash",
+    "paypal": f"🅿️ PAYPAL\nSend to:\n{PAYPAL}\nFriends & Family\n\nSend screenshot + Email",
+    "skrill": f"💳 SKRILL\nSend to:\n{SKRILL}\n\nSend screenshot + Email",
+    "bank": "🏦 BANK TRANSFER\nContact Admin for Bank Details\n\nSend screenshot + Reference",
+    "mobile": f"📱 MOBILE MONEY\nM-Pesa: {MPESA}\nAirtel: {AIRTEL}\n\nSend Code + Screenshot",
+    "wu": f"🌍 WESTERN UNION / MONEYGRAM\nName: {WU_NAME}\nCountry: {WU_COUNTRY}\nContact: {WU_CONTACT}\n\nSend: MTCN + Sender Name + Country + Receipt Photo",
 }
+
+def api(method, data):
+    try:
+        return requests.post(f"{BASE}/{method}", json=data, timeout=10).json()
+    except Exception as e:
+        print("API error", e)
+        return {}
+
+def send(chat_id, text, keyboard=None):
+    data = {"chat_id": chat_id, "text": text}
+    if keyboard:
+        data["reply_markup"] = {"inline_keyboard": keyboard}
+    return api("sendMessage", data)
+
+def edit(chat_id, msg_id, text, keyboard=None):
+    data = {"chat_id": chat_id, "message_id": msg_id, "text": text}
+    if keyboard:
+        data["reply_markup"] = {"inline_keyboard": keyboard}
+    return api("editMessageText", data)
+
+def vip_keyboard():
+    return [[{"text": v["name"], "callback_data": f"vip_{k}"}] for k, v in VIPS.items()]
+
+def plans_keyboard(vip_key):
+    return [[{"text": p, "callback_data": f"plan_{vip_key}_{i}"}] for i, p in enumerate(VIPS[vip_key]["plans"])]
+
+def pay_keyboard():
+    return [
+        [{"text": "💎 Crypto USDT", "callback_data": "pay_usdt"}],
+        [{"text": "🅿️ PayPal", "callback_data": "pay_paypal"}],
+        [{"text": "💳 Skrill", "callback_data": "pay_skrill"}],
+        [{"text": "🏦 Bank Transfer", "callback_data": "pay_bank"}],
+        [{"text": "📱 Mobile Money", "callback_data": "pay_mobile"}],
+        [{"text": "🌍 Western Union / MoneyGram", "callback_data": "pay_wu"}],
+    ]
+
+def approve_keyboard(user_id):
+    return [[{"text": "✅ Approve", "callback_data": f"approve_{user_id}"}, {"text": "❌ Decline", "callback_data": f"decline_{user_id}"}]]
 
 user_state = {}
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    keyboard = [[InlineKeyboardButton(v["name"], callback_data=f"vip_{k}")] for k, v in VIPS.items()]
-    await update.message.reply_text("👑 Welcome to PREMIUM VIP!\n\nChoose your VIP Plan:", reply_markup=InlineKeyboardMarkup(keyboard))
+def handle_update(upd):
+    if "message" in upd:
+        msg = upd["message"]
+        chat_id = msg["chat"]["id"]
+        text = msg.get("text", "")
+        username = msg["from"].get("username", "")
+        if text == "/start":
+            user_state[chat_id] = {}
+            send(chat_id, "👑 Welcome to PREMIUM VIP!\n\nChoose your VIP Plan:", vip_keyboard())
+        elif text.startswith("/") or text == "":
+            pass
+        else:
+            # Proof
+            s = user_state.get(chat_id, {})
+            vip = VIPS.get(s.get("vip", ""), {})
+            send(ADMIN_ID, f"💰 NEW PAYMENT\nUser: @{username} ({chat_id})\nVIP: {vip.get('name','Unknown')}\nPlan: {s.get('plan')}\nMethod: {s.get('payment')}\nProof: {text}", approve_keyboard(chat_id))
+            send(chat_id, "📩 Proof received! Admin will approve you shortly.")
 
-async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    data = query.data
-    user_id = query.from_user.id
-    if data.startswith("vip_"):
-        vip_key = data.split("_")[1]
-        vip = VIPS[vip_key]
-        user_state[user_id] = {"vip": vip_key}
-        text = f"{vip['name']}\n{vip['desc']}\n\n💰 PRICE LIST:\n"
-        for p in vip["plans"]:
-            text += f"• {p}\n"
-        text += "\nChoose duration:"
-        keyboard = [[InlineKeyboardButton(p, callback_data=f"plan_{vip_key}_{i}")] for i, p in enumerate(vip["plans"])]
-        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
-    elif data.startswith("plan_"):
-        _, vip_key, idx = data.split("_")
-        plan_name = list(VIPS[vip_key]["plans"].keys())[int(idx)]
-        price = VIPS[vip_key]["plans"][plan_name]
-        user_state[user_id] = {"vip": vip_key, "plan": plan_name, "price": price}
-        keyboard = [
-            [InlineKeyboardButton("💎 Crypto USDT", callback_data="pay_usdt")],
-            [InlineKeyboardButton("🅿️ PayPal", callback_data="pay_paypal")],
-            [InlineKeyboardButton("💳 Skrill", callback_data="pay_skrill")],
-            [InlineKeyboardButton("🏦 Bank Transfer", callback_data="pay_bank")],
-            [InlineKeyboardButton("📱 Mobile Money", callback_data="pay_mobile")],
-            [InlineKeyboardButton("🌍 Western Union / MoneyGram", callback_data="pay_wu")],
-        ]
-        await query.edit_message_text(f"✅ You selected:\n{VIPS[vip_key]['name']}\n{plan_name} - €{price}\n\nChoose Payment Method:", reply_markup=InlineKeyboardMarkup(keyboard))
-    elif data.startswith("pay_"):
-        pay_key = data.split("_")[1]
-        user_state[user_id]["payment"] = pay_key
-        await query.edit_message_text(f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here (code / screenshot / MTCN).")
-    elif data.startswith("approve_"):
-        tid = int(data.split("_")[1])
-        await context.bot.send_message(tid, "✅ Payment Approved! Welcome to VIP 👑\nAdmin will send you the VIP group link shortly.")
-        await query.edit_message_text("✅ Approved!")
-    elif data.startswith("decline_"):
-        tid = int(data.split("_")[1])
-        await context.bot.send_message(tid, "❌ Payment not confirmed. Please contact admin.")
-        await query.edit_message_text("❌ Declined!")
+    if "callback_query" in upd:
+        cb = upd["callback_query"]
+        chat_id = cb["message"]["chat"]["id"]
+        msg_id = cb["message"]["message_id"]
+        data = cb["data"]
+        api("answerCallbackQuery", {"callback_query_id": cb["id"]})
 
-async def handle_proof(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.from_user.id
-    s = user_state.get(user_id, {})
-    vip_name = VIPS.get(s.get("vip", ""), {}).get("name", "Unknown")
-    text = update.message.text or "Screenshot sent"
-    keyboard = [[InlineKeyboardButton("✅ Approve", callback_data=f"approve_{user_id}"), InlineKeyboardButton("❌ Decline", callback_data=f"decline_{user_id}")]]
-    await context.bot.send_message(ADMIN_ID, f"💰 NEW PAYMENT\nUser: @{update.from_user.username} ({user_id})\nVIP: {vip_name}\nPlan: {s.get('plan')}\nPrice: €{s.get('price')}\nMethod: {s.get('payment')}\nProof: {text}", reply_markup=InlineKeyboardMarkup(keyboard))
-    await update.message.reply_text("📩 Proof received! Admin will approve you shortly.")
+        if data.startswith("vip_"):
+            vip_key = data.split("_")[1]
+            user_state[chat_id] = {"vip": vip_key}
+            vip = VIPS[vip_key]
+            txt = f"{vip['name']}\n{vip['desc']}\n\n💰 PRICE LIST:\n"
+            for p in vip["plans"]:
+                txt += f"• {p}\n"
+            txt += "\nChoose duration:"
+            edit(chat_id, msg_id, txt, plans_keyboard(vip_key))
+
+        elif data.startswith("plan_"):
+            _, vip_key, idx = data.split("_")
+            plan = VIPS[vip_key]["plans"][int(idx)]
+            user_state[chat_id] = {"vip": vip_key, "plan": plan}
+            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key]['name']}\n{plan}\n\nChoose Payment Method:", pay_keyboard())
+
+        elif data.startswith("pay_"):
+            pay_key = data.split("_")[1]
+            if chat_id in user_state:
+                user_state[chat_id]["payment"] = pay_key
+            edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.")
+
+        elif data.startswith("approve_"):
+            tid = int(data.split("_")[1])
+            send(tid, "✅ Payment Approved! Welcome to VIP 👑\nAdmin will send you the VIP group link shortly.")
+            edit(chat_id, msg_id, "✅ Approved!")
+
+        elif data.startswith("decline_"):
+            tid = int(data.split("_")[1])
+            send(tid, "❌ Payment not confirmed. Please contact admin.")
+            edit(chat_id, msg_id, "❌ Declined!")
+
+def poll():
+    offset = 0
+    print("Bot polling started...")
+    while True:
+        try:
+            r = requests.get(f"{BASE}/getUpdates", params={"offset": offset, "timeout": 30}, timeout=35).json()
+            for upd in r.get("result", []):
+                offset = upd["update_id"] + 1
+                handle_update(upd)
+        except Exception as e:
+            print("Poll error", e)
+            time.sleep(3)
 
 app = Flask(__name__)
 @app.route("/")
 def home():
     return "Bot is running!"
 
-def run_bot():
-    application = Application.builder().token(TOKEN).build()
-    application.add_handler(CommandHandler("start", start))
-    application.add_handler(CallbackQueryHandler(button_handler))
-    application.add_handler(MessageHandler(filters.TEXT | filters.PHOTO, handle_proof))
-    application.run_polling()
-
 if __name__ == "__main__":
-    threading.Thread(target=lambda: app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))).start()
-    run_bot()
+    threading.Thread(target=poll, daemon=True).start()
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
