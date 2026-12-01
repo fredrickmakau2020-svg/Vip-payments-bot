@@ -1,4 +1,4 @@
-import os, time, threading, requests, json, datetime, urllib.parse
+import os, time, threading, requests, json, datetime, urllib.parse, re
 from flask import Flask, request
 
 TOKEN = os.environ.get("BOT_TOKEN")
@@ -62,7 +62,7 @@ VIPS = {
 }
 
 PAYMENTS = {
-    "usdt": f"💎 *CRYPTO USDT (TRC20)*\nSend to:\n`{USDT}`\nNetwork: TRC20\n\nSend screenshot + Hash",
+    "usdt": f"💎 *CRYPTO USDT (TRC20)*\nSend to:\n`{USDT}`\nNetwork: TRC20 - NOT Binance Pay, send on-chain\n\n*AUTOMATIC:* Send BOTH here:\n1️⃣ Screenshot of payment\n2️⃣ Transaction Hash (TXID)\n\nBot will verify + approve you instantly.",
     "paypal": f"🅿️ *PAYPAL*\nSend to:\n`{PAYPAL}`\nFriends & Family\n\nSend screenshot + Email",
     "skrill": f"💳 *SKRILL*\nSend to:\n`{SKRILL}`\n\nSend screenshot + Email",
     "bank": "🏦 *BANK TRANSFER*\nContact Admin for Bank Details\n\nSend screenshot + Reference",
@@ -114,7 +114,7 @@ def pay_keyboard(vip_key="gold", plan_idx=0):
         plan = VIPS[vip_key]["plans"][plan_idx]
         kb.append([{"text": f"💳 Pay by Card - {plan} (Visa / Mastercard)", "url": card_url}])
     kb += [
-        [{"text": "💎 Crypto USDT", "callback_data": "pay_usdt"}],
+        [{"text": "💎 Crypto USDT (Auto)", "callback_data": "pay_usdt"}],
         [{"text": "🅿️ PayPal", "callback_data": "pay_paypal"}],
         [{"text": "💳 Skrill", "callback_data": "pay_skrill"}],
         [{"text": "🏦 Bank Transfer", "callback_data": "pay_bank"}],
@@ -152,6 +152,10 @@ def get_days(plan):
     if "1 Month" in plan: return 30
     return 7
 
+def get_price(plan):
+    m = re.search(r"€(\d+)", plan or "")
+    return int(m.group(1)) if m else 0
+
 def get_groups_for_vip(vip_key):
     g = {
         "gold": [os.environ.get("GOLD_CHANNEL_ID")],
@@ -161,14 +165,51 @@ def get_groups_for_vip(vip_key):
     }
     return [x for x in g.get(vip_key,[]) if x]
 
+def verify_usdt(tx_hash, min_amount):
+    try:
+        url = f"https://apilist.tronscanapi.com/api/transaction-info?hash={tx_hash}"
+        r = requests.get(url, timeout=10).json()
+        if r.get("contractRet") != "SUCCESS":
+            return False, "Transaction not confirmed yet"
+        transfers = r.get("tokenTransferInfo", [])
+        for t in transfers:
+            if t.get("to_address") == USDT and t.get("tokenAbbr") == "USDT":
+                amount = int(t.get("amount", 0)) / 1000000
+                if amount >= min_amount - 1:
+                    return True, f"Verified {amount} USDT"
+                else:
+                    return False, f"Amount too low: got {amount} USDT, need {min_amount}"
+        return False, "No USDT sent to our wallet in this TX"
+    except Exception as e:
+        print("Verify error", e)
+        return False, "Could not check blockchain, try again"
+
+def auto_approve(chat_id, username=""):
+    s = user_state.get(chat_id, {})
+    vip_key = s.get("vip", "gold")
+    plan = s.get("plan", "")
+    days = get_days(plan)
+    expiry = datetime.datetime.now() + datetime.timedelta(days=days)
+    subs = load_subs()
+    subs[str(chat_id)] = {"vip": vip_key, "plan": plan, "expiry": expiry.isoformat(), "reminded": False, "groups": get_groups_for_vip(vip_key)}
+    save_subs(subs)
+    links_text = ""
+    for gid in get_groups_for_vip(vip_key):
+        r = api("createChatInviteLink", {"chat_id": int(gid), "member_limit": 1, "expire_date": int(expiry.timestamp())})
+        if r.get("result"): links_text += r["result"]["invite_link"] + "\n"
+    if not links_text: links_text = "Contact admin for link - bot must be admin in channel"
+    send(chat_id, f"✅ *Payment Approved Automatically!* Welcome 👑\n\nPlan: *{plan}*\nExpires: *{expiry.strftime('%d %b %Y')}* ({days} days)\n\n👉 *JOIN VIP CHANNEL HERE:*\n{links_text}\n\nYou'll get a reminder 1 day before expiry.")
+    send(ADMIN_ID, f"🤖 *AUTO-APPROVED USDT*\nUser: @{username} ({chat_id})\nPlan: {plan}\nTX: {s.get('usdt_tx','')}\nScreenshot was sent")
+
 user_state = {}
 
 def handle_update(upd):
     if "message" in upd:
         msg = upd["message"]
         chat_id = msg["chat"]["id"]
-        text = msg.get("text", "")
+        text = (msg.get("text", "") or "").strip()
         username = msg["from"].get("username", "")
+        has_photo = "photo" in msg
         if text == "/start":
             user_state[chat_id] = {}
             send(chat_id, WELCOME, vip_keyboard())
@@ -176,6 +217,40 @@ def handle_update(upd):
             send(chat_id, HELP_TEXT, [[{"text": "💬 Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}, {"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
         elif text.startswith("/"):
             pass
+        elif user_state.get(chat_id, {}).get("awaiting_hash"):
+            s = user_state.get(chat_id, {})
+            if has_photo:
+                api("forwardMessage", {"chat_id": ADMIN_ID, "from_chat_id": chat_id, "message_id": msg["message_id"]})
+                s["usdt_screenshot"] = True
+                send(ADMIN_ID, f"📸 USDT Screenshot from @{username} ({chat_id}) Plan: {s.get('plan')}")
+                if s.get("usdt_tx"):
+                    send(chat_id, "✅ Screenshot received! Checking your TX Hash now...")
+                    need = get_price(s.get("plan", ""))
+                    ok, detail = verify_usdt(s["usdt_tx"], need)
+                    if ok:
+                        s["awaiting_hash"] = False
+                        auto_approve(chat_id, username)
+                    else:
+                        send(chat_id, f"❌ *Not Verified:* {detail}\n\nSend a correct TX Hash again.")
+                else:
+                    send(chat_id, "✅ Screenshot received! 📸\n\nNow send your *Transaction Hash (TXID)* - the long text ID from Binance / your wallet.")
+                return
+            tx = text.split()[0] if text else ""
+            if len(tx) != 64:
+                send(chat_id, "❌ That doesn't look like a TX Hash. It should be 64 characters long.\n\nSend:\n1️⃣ Screenshot first if you haven't\n2️⃣ Then your TXID (64 chars) from Binance")
+                return
+            s["usdt_tx"] = tx
+            if not s.get("usdt_screenshot"):
+                send(chat_id, "✅ TX Hash received! 🔍\n\nNow send your *Screenshot* of the payment to complete verification.")
+                return
+            send(chat_id, "🔍 Both received! Checking blockchain... please wait 5 seconds...")
+            need = get_price(s.get("plan", ""))
+            ok, detail = verify_usdt(tx, need)
+            if ok:
+                s["awaiting_hash"] = False
+                auto_approve(chat_id, username)
+            else:
+                send(chat_id, f"❌ *Not Verified:* {detail}\n\nCheck:\n1. Did you send to the right address?\n2. Is the amount correct? Need {need} USDT\n3. Wait 1 min for confirmation and send the Hash again.")
         else:
             s = user_state.get(chat_id, {})
             vip = VIPS.get(s.get("vip", ""), {})
@@ -222,9 +297,15 @@ def handle_update(upd):
             pay_key = data.split("_")[1]
             if chat_id in user_state:
                 user_state[chat_id]["payment"] = pay_key
+                user_state[chat_id]["awaiting_hash"] = (pay_key == "usdt")
+                user_state[chat_id]["usdt_screenshot"] = False
+                user_state[chat_id]["usdt_tx"] = ""
             vip_key = user_state.get(chat_id, {}).get("vip", "gold")
             plan_idx = user_state.get(chat_id, {}).get("plan_idx", 0)
-            edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
+            if pay_key == "usdt":
+                edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\n👇 *Now send BOTH: Screenshot + TXID*", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
+            else:
+                edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
         elif data.startswith("back_to_pay_"):
             parts = data.split("_")
             vip_key = parts[3]
