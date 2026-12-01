@@ -17,6 +17,18 @@ WU_COUNTRY = "Kenya - Nairobi"
 WU_CONTACT = "+254732065233"
 ADMIN_USERNAME = "daily98admin"
 
+CARD_LINKS = {
+    ("gold", 0): "https://premiumpay.pro/o/gold_vip_3_days_ddcf87",
+    ("gold", 1): "https://premiumpay.pro/o/gold_vip_classic_vip_1_week_947dd4",
+    ("gold", 2): "https://premiumpay.pro/o/gold_vip_1_month_7bec25",
+    ("single", 0): "https://premiumpay.pro/o/value_single_vip_1_week_35eur_d0f633",
+    ("single", 1): "https://premiumpay.pro/o/value_single_vip_1_month_80eur_2d655b",
+    ("classic", 0): "https://premiumpay.pro/o/classic_vip_1_week_82cf78",
+    ("classic", 1): "https://premiumpay.pro/o/classic_vip_1_month_3b16be",
+    ("all", 0): "https://premiumpay.pro/o/all_vip_1_week_3a1055",
+    ("all", 1): "https://premiumpay.pro/o/all_vip_1_month_e029ef",
+}
+
 WELCOME = """👑 *WELCOME TO DAILY98 VIP* 👑
 
 The home of Banker Tickets & High-Value Singles.
@@ -95,8 +107,13 @@ def plans_keyboard(vip_key):
     kb.append([{"text": "⬅️ Back", "callback_data": "back_vips"}])
     return kb
 
-def pay_keyboard(vip_key="gold"):
-    kb = [
+def pay_keyboard(vip_key="gold", plan_idx=0):
+    kb = []
+    card_url = CARD_LINKS.get((vip_key, plan_idx))
+    if card_url:
+        plan = VIPS[vip_key]["plans"][plan_idx]
+        kb.append([{"text": f"💳 Pay by Card - {plan} (Visa / Mastercard)", "url": card_url}])
+    kb += [
         [{"text": "💎 Crypto USDT", "callback_data": "pay_usdt"}],
         [{"text": "🅿️ PayPal", "callback_data": "pay_paypal"}],
         [{"text": "💳 Skrill", "callback_data": "pay_skrill"}],
@@ -197,20 +214,24 @@ def handle_update(upd):
             edit(chat_id, msg_id, txt, plans_keyboard(vip_key))
         elif data.startswith("plan_"):
             _, vip_key, idx = data.split("_")
-            plan = VIPS[vip_key]["plans"][int(idx)]
-            user_state[chat_id] = {"vip": vip_key, "plan": plan}
-            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:", pay_keyboard(vip_key))
+            idx = int(idx)
+            plan = VIPS[vip_key]["plans"][idx]
+            user_state[chat_id] = {"vip": vip_key, "plan": plan, "plan_idx": idx}
+            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:", pay_keyboard(vip_key, idx))
         elif data.startswith("pay_"):
             pay_key = data.split("_")[1]
             if chat_id in user_state:
                 user_state[chat_id]["payment"] = pay_key
             vip_key = user_state.get(chat_id, {}).get("vip", "gold")
-            edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}"}]])
+            plan_idx = user_state.get(chat_id, {}).get("plan_idx", 0)
+            edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
         elif data.startswith("back_to_pay_"):
-            vip_key = data.split("_")[3]
+            parts = data.split("_")
+            vip_key = parts[3]
+            plan_idx = int(parts[4]) if len(parts) > 4 else 0
             s = user_state.get(chat_id, {})
             plan = s.get("plan", "")
-            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:", pay_keyboard(vip_key))
+            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:", pay_keyboard(vip_key, plan_idx))
         elif data.startswith("approve_"):
             tid = int(data.split("_")[1])
             s = user_state.get(tid, {})
