@@ -16,6 +16,7 @@ WU_NAME = "Fredrick Muthemba Makau"
 WU_COUNTRY = "Kenya - Nairobi"
 WU_CONTACT = "+254732065233"
 ADMIN_USERNAME = "daily98admin"
+ARCHIVES_LINK = "https://t.me/daily98viparchive"
 
 CARD_LINKS = {
     ("gold", 0): "https://premiumpay.pro/o/gold_vip_3_days_ddcf87",
@@ -53,6 +54,20 @@ No worries, we're here to help you!
 ⏰ Support Hours: Daily 8am - 11pm
 
 Just type your question below 👇"""
+
+ARCHIVES_TEXT = """📚 *VIP ARCHIVES - PAST WINS*
+
+Want proof before you pay? Smart.
+
+Here you can see our past winning tickets, settled slips & results history.
+
+🏆 Gold VIP Bankers
+🎯 Value Singles
+🇺🇸 Classic USA Sports
+
+Full archives are inside VIP. But tap below to see our public proof channel.
+
+👇"""
 
 VIPS = {
     "gold": {"name": "🥇 GOLD VIP - BANKER TICKET", "desc": "2-5 Odds Daily.", "plans": ["3 Days - €20", "1 Week - €40", "1 Month - €100"], "bold": "*GOLD VIP*"},
@@ -111,6 +126,7 @@ def edit(chat_id, msg_id, text, keyboard=None):
 def vip_keyboard():
     kb = [[{"text": v["name"], "callback_data": f"vip_{k}"}] for k, v in VIPS.items()]
     kb.append([{"text": "🆘 Contact Support - Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}])
+    kb.append([{"text": "📚 VIP Archives - Past Wins & Proof", "callback_data": "archives"}])
     return kb
 
 def plans_keyboard(vip_key):
@@ -276,7 +292,9 @@ def handle_update(upd):
         data = cb["data"]
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
 
-        if data == "help":
+        if data == "archives":
+            edit(chat_id, msg_id, ARCHIVES_TEXT, [[{"text": "📚 Open VIP Archives", "url": ARCHIVES_LINK}], [{"text": "👑 Join VIP Now", "callback_data": "back_vips"}], [{"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
+        elif data == "help":
             edit(chat_id, msg_id, HELP_TEXT, [[{"text": "💬 Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}, {"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
         elif data == "back_vips":
             user_state[chat_id] = {}
