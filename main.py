@@ -14,6 +14,19 @@ WU_NAME = "Fredrick Muthemba Makau"
 WU_COUNTRY = "Kenya - Nairobi"
 WU_CONTACT = "+254732065233"
 
+WELCOME = """👑 WELCOME TO DAILY98 VIP 👑
+
+The home of Banker Tickets & High-Value Singles.
+
+🥇 GOLD VIP - 2-5 Odds Daily
+🥈 VALUE SINGLE - 1 Match A Day
+🥉 CLASSIC VIP - NBA, MLB & NHL
+🔥 ALL 3 - Best Value, Save up to €100
+
+No free tips. No guesses. Only premium analysis.
+
+👇 Choose your VIP Plan below to get started:"""
+
 VIPS = {
     "gold": {"name": "🥇 GOLD VIP - BANKER TICKET", "desc": "2-5 Odds Daily.", "plans": ["3 Days - €20", "1 Week - €40", "1 Month - €100"]},
     "single": {"name": "🥈 VALUE SINGLE VIP", "desc": "1 Match A Day.", "plans": ["1 Week - €35", "1 Month - €80"]},
@@ -104,7 +117,7 @@ def handle_update(upd):
         username = msg["from"].get("username", "")
         if text == "/start":
             user_state[chat_id] = {}
-            send(chat_id, "👑 Welcome to PREMIUM VIP!\n\nChoose your VIP Plan:", vip_keyboard())
+            send(chat_id, WELCOME, vip_keyboard())
         elif text.startswith("/"):
             pass
         else:
@@ -123,7 +136,7 @@ def handle_update(upd):
 
         if data == "back_vips":
             user_state[chat_id] = {}
-            edit(chat_id, msg_id, "👑 Welcome to PREMIUM VIP!\n\nChoose your VIP Plan:", vip_keyboard())
+            edit(chat_id, msg_id, WELCOME, vip_keyboard())
 
         elif data.startswith("back_plans_"):
             vip_key = data.split("_")[2]
@@ -155,8 +168,6 @@ def handle_update(upd):
             if chat_id in user_state:
                 user_state[chat_id]["payment"] = pay_key
             vip_key = user_state.get(chat_id, {}).get("vip", "gold")
-            kb = [[{"text": "⬅️ Back", "callback_data": f"back_pay_{vip_key}"}]]
-            # keep back to payment list - use back_plans logic via special callback
             edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}"}]])
 
         elif data.startswith("back_to_pay_"):
