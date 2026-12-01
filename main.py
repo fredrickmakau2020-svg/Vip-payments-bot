@@ -15,34 +15,47 @@ USDT = "TSjpdAzgZEzqpP3BRmqtjDMZVxr2fq2SsF"
 WU_NAME = "Fredrick Muthemba Makau"
 WU_COUNTRY = "Kenya - Nairobi"
 WU_CONTACT = "+254732065233"
+ADMIN_USERNAME = "daily98admin"
 
-WELCOME = """👑 WELCOME TO DAILY98 VIP 👑
+WELCOME = """👑 *WELCOME TO DAILY98 VIP* 👑
 
 The home of Banker Tickets & High-Value Singles.
 
-🥇 GOLD VIP - 2-5 Odds Daily
-🥈 VALUE SINGLE - 1 Match A Day
-🥉 CLASSIC VIP - NBA, MLB & NHL
-🔥 ALL 3 - Best Value, Save up to €100
+🥇 *GOLD VIP* - 2-5 Odds Daily
+🥈 *VALUE SINGLE VIP* - 1 Match A Day
+🥉 *CLASSIC VIP* - NBA, MLB & NHL
+🔥 *ALL 3* - Best Value, Save up to €100
 
 No free tips. No guesses. Only premium analysis.
 
 👇 Choose your VIP Plan below to get started:"""
 
+HELP_TEXT = """🆘 *NEED HELP?*
+
+No worries, we're here to help you!
+
+📩 For payment issues, joining VIP, or renewals:
+- Tap Contact Support below to chat directly with Admin
+- Or WhatsApp / Call: +254732065233
+
+⏰ Support Hours: Daily 8am - 11pm
+
+Just type your question below 👇"""
+
 VIPS = {
-    "gold": {"name": "🥇 GOLD VIP - BANKER TICKET", "desc": "2-5 Odds Daily.", "plans": ["3 Days - €20", "1 Week - €40", "1 Month - €100"]},
-    "single": {"name": "🥈 VALUE SINGLE VIP", "desc": "1 Match A Day.", "plans": ["1 Week - €35", "1 Month - €80"]},
-    "classic": {"name": "🥉 CLASSIC VIP - USA SPORTS", "desc": "NBA, MLB & NHL - 2+ Odds Daily.", "plans": ["1 Week - €30", "1 Month - €70"]},
-    "all": {"name": "🔥 BEST VALUE - ALL 3 PLANS", "desc": "Gold + Single + Classic.", "plans": ["1 Week - €69 (Save €36)", "1 Month - €150 (Save €100)"]},
+    "gold": {"name": "🥇 GOLD VIP - BANKER TICKET", "desc": "2-5 Odds Daily.", "plans": ["3 Days - €20", "1 Week - €40", "1 Month - €100"], "bold": "*GOLD VIP*"},
+    "single": {"name": "🥈 VALUE SINGLE VIP", "desc": "1 Match A Day.", "plans": ["1 Week - €35", "1 Month - €80"], "bold": "*VALUE SINGLE VIP*"},
+    "classic": {"name": "🥉 CLASSIC VIP - USA SPORTS", "desc": "NBA, MLB & NHL - 2+ Odds Daily.", "plans": ["1 Week - €30", "1 Month - €70"], "bold": "*CLASSIC VIP*"},
+    "all": {"name": "🔥 BEST VALUE - ALL 3 PLANS", "desc": "Gold + Single + Classic.", "plans": ["1 Week - €69 (Save €36)", "1 Month - €150 (Save €100)"], "bold": "*ALL 3 PLANS*"},
 }
 
 PAYMENTS = {
-    "usdt": f"💎 CRYPTO USDT (TRC20)\nSend to:\n{USDT}\nNetwork: TRC20\n\nSend screenshot + Hash",
-    "paypal": f"🅿️ PAYPAL\nSend to:\n{PAYPAL}\nFriends & Family\n\nSend screenshot + Email",
-    "skrill": f"💳 SKRILL\nSend to:\n{SKRILL}\n\nSend screenshot + Email",
-    "bank": "🏦 BANK TRANSFER\nContact Admin for Bank Details\n\nSend screenshot + Reference",
-    "mobile": f"📱 MOBILE MONEY\nM-Pesa: {MPESA}\nAirtel: {AIRTEL}\n\nSend Code + Screenshot",
-    "wu": f"🌍 WESTERN UNION / MONEYGRAM\nName: {WU_NAME}\nCountry: {WU_COUNTRY}\nContact: {WU_CONTACT}\n\nSend: MTCN + Sender Name + Country + Receipt Photo",
+    "usdt": f"💎 *CRYPTO USDT (TRC20)*\nSend to:\n`{USDT}`\nNetwork: TRC20\n\nSend screenshot + Hash",
+    "paypal": f"🅿️ *PAYPAL*\nSend to:\n`{PAYPAL}`\nFriends & Family\n\nSend screenshot + Email",
+    "skrill": f"💳 *SKRILL*\nSend to:\n`{SKRILL}`\n\nSend screenshot + Email",
+    "bank": "🏦 *BANK TRANSFER*\nContact Admin for Bank Details\n\nSend screenshot + Reference",
+    "mobile": f"📱 *MOBILE MONEY*\nM-Pesa: {MPESA}\nAirtel: {AIRTEL}\n\nSend Code + Screenshot",
+    "wu": f"🌍 *WESTERN UNION / MONEYGRAM*\nName: {WU_NAME}\nCountry: {WU_COUNTRY}\nContact: {WU_CONTACT}\n\nSend: MTCN + Sender Name + Country + Receipt Photo",
 }
 
 def api(method, data):
@@ -53,19 +66,21 @@ def api(method, data):
         return {}
 
 def send(chat_id, text, keyboard=None):
-    data = {"chat_id": chat_id, "text": text}
+    data = {"chat_id": chat_id, "text": text, "parse_mode": "Markdown"}
     if keyboard:
         data["reply_markup"] = {"inline_keyboard": keyboard}
     return api("sendMessage", data)
 
 def edit(chat_id, msg_id, text, keyboard=None):
-    data = {"chat_id": chat_id, "message_id": msg_id, "text": text}
+    data = {"chat_id": chat_id, "message_id": msg_id, "text": text, "parse_mode": "Markdown"}
     if keyboard:
         data["reply_markup"] = {"inline_keyboard": keyboard}
     return api("editMessageText", data)
 
 def vip_keyboard():
-    return [[{"text": v["name"], "callback_data": f"vip_{k}"}] for k, v in VIPS.items()]
+    kb = [[{"text": v["name"], "callback_data": f"vip_{k}"}] for k, v in VIPS.items()]
+    kb.append([{"text": "🆘 Contact Support - Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}])
+    return kb
 
 def plans_keyboard(vip_key):
     kb = [[{"text": p, "callback_data": f"plan_{vip_key}_{i}"}] for i, p in enumerate(VIPS[vip_key]["plans"])]
@@ -87,7 +102,6 @@ def pay_keyboard(vip_key="gold"):
 def approve_keyboard(user_id):
     return [[{"text": "✅ Approve", "callback_data": f"approve_{user_id}"}, {"text": "❌ Decline", "callback_data": f"decline_{user_id}"}]]
 
-# --- FREE DATABASE (Upstash) ---
 def load_subs():
     try:
         if REDIS_URL and REDIS_TOKEN:
@@ -133,13 +147,15 @@ def handle_update(upd):
         if text == "/start":
             user_state[chat_id] = {}
             send(chat_id, WELCOME, vip_keyboard())
+        elif text == "/help":
+            send(chat_id, HELP_TEXT, [[{"text": "💬 Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}, {"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
         elif text.startswith("/"):
             pass
         else:
             s = user_state.get(chat_id, {})
             vip = VIPS.get(s.get("vip", ""), {})
             api("forwardMessage", {"chat_id": ADMIN_ID, "from_chat_id": chat_id, "message_id": msg["message_id"]})
-            send(ADMIN_ID, f"💰 NEW PAYMENT\nUser: @{username} ({chat_id})\nVIP: {vip.get('name','Unknown')}\nPlan: {s.get('plan')}\nMethod: {s.get('payment')}\nProof: {msg.get('caption','') or text}", approve_keyboard(chat_id))
+            send(ADMIN_ID, f"💰 *NEW PAYMENT*\nUser: @{username} ({chat_id})\nVIP: {vip.get('name','Unknown')}\nPlan: {s.get('plan')}\nMethod: {s.get('payment')}\nProof: {msg.get('caption','') or text}", approve_keyboard(chat_id))
             send(chat_id, "📩 Proof received! Admin will approve you shortly.")
 
     if "callback_query" in upd:
@@ -149,13 +165,15 @@ def handle_update(upd):
         data = cb["data"]
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
 
-        if data == "back_vips":
+        if data == "help":
+            edit(chat_id, msg_id, HELP_TEXT, [[{"text": "💬 Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}, {"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
+        elif data == "back_vips":
             user_state[chat_id] = {}
             edit(chat_id, msg_id, WELCOME, vip_keyboard())
         elif data.startswith("back_plans_"):
             vip_key = data.split("_")[2]
             vip = VIPS[vip_key]
-            txt = f"{vip['name']}\n{vip['desc']}\n\n💰 PRICE LIST:\n"
+            txt = f"{vip.get('bold', vip['name'])}\n{vip['desc']}\n\n💰 *PRICE LIST:*\n"
             for p in vip["plans"]:
                 txt += f"• {p}\n"
             txt += "\nChoose duration:"
@@ -164,7 +182,7 @@ def handle_update(upd):
             vip_key = data.split("_")[1]
             user_state[chat_id] = {"vip": vip_key}
             vip = VIPS[vip_key]
-            txt = f"{vip['name']}\n{vip['desc']}\n\n💰 PRICE LIST:\n"
+            txt = f"{vip.get('bold', vip['name'])}\n{vip['desc']}\n\n💰 *PRICE LIST:*\n"
             for p in vip["plans"]:
                 txt += f"• {p}\n"
             txt += "\nChoose duration:"
@@ -173,7 +191,7 @@ def handle_update(upd):
             _, vip_key, idx = data.split("_")
             plan = VIPS[vip_key]["plans"][int(idx)]
             user_state[chat_id] = {"vip": vip_key, "plan": plan}
-            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key]['name']}\n{plan}\n\nChoose Payment Method:", pay_keyboard(vip_key))
+            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:", pay_keyboard(vip_key))
         elif data.startswith("pay_"):
             pay_key = data.split("_")[1]
             if chat_id in user_state:
@@ -184,7 +202,7 @@ def handle_update(upd):
             vip_key = data.split("_")[3]
             s = user_state.get(chat_id, {})
             plan = s.get("plan", "")
-            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key]['name']}\n{plan}\n\nChoose Payment Method:", pay_keyboard(vip_key))
+            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:", pay_keyboard(vip_key))
         elif data.startswith("approve_"):
             tid = int(data.split("_")[1])
             s = user_state.get(tid, {})
@@ -200,7 +218,7 @@ def handle_update(upd):
                 r = api("createChatInviteLink", {"chat_id": int(gid), "member_limit": 1, "expire_date": int(expiry.timestamp())})
                 if r.get("result"): links_text += r["result"]["invite_link"] + "\n"
             if not links_text: links_text = "Contact admin for link - bot must be admin in channel"
-            send(tid, f"✅ Payment Approved! Welcome 👑\n\nPlan: {plan}\nExpires: {expiry.strftime('%d %b %Y')} ({days} days)\n\n👉 JOIN VIP CHANNEL HERE:\n{links_text}\n\nYou'll get a reminder 1 day before expiry.")
+            send(tid, f"✅ *Payment Approved!* Welcome 👑\n\nPlan: *{plan}*\nExpires: *{expiry.strftime('%d %b %Y')}* ({days} days)\n\n👉 *JOIN VIP CHANNEL HERE:*\n{links_text}\n\nYou'll get a reminder 1 day before expiry.")
             edit(chat_id, msg_id, f"✅ Approved! Expires {expiry.strftime('%d %b %Y')}")
         elif data.startswith("decline_"):
             tid = int(data.split("_")[1])
@@ -229,7 +247,7 @@ def checker():
             for uid, info in list(subs.items()):
                 exp = datetime.datetime.fromisoformat(info["expiry"])
                 if not info.get("reminded") and (exp - now).total_seconds() < 86400 and (exp - now).total_seconds() > 0:
-                    send(int(uid), f"⏰ Reminder: Your VIP expires TOMORROW ({exp.strftime('%d %b %Y')}). Renew now to stay in VIP!")
+                    send(int(uid), f"⏰ *Reminder:* Your VIP expires *TOMORROW* ({exp.strftime('%d %b %Y')}). Renew now to stay in VIP!")
                     info["reminded"] = True; changed = True
                 if now > exp:
                     for gid in info.get("groups",[]):
