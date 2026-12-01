@@ -1,4 +1,4 @@
-import os, time, threading, requests, json, datetime, urllib.parse, re
+import os, time, threading, requests, json, datetime, urllib.parse, re, random, string
 from flask import Flask, request
 
 TOKEN = os.environ.get("BOT_TOKEN")
@@ -69,6 +69,16 @@ Full archives are inside VIP. But tap below to see our public proof channel.
 
 👇"""
 
+REDEEM_TEXT = """🎟️ *REDEEM ACCESS CODE*
+
+Paid outside the bot? No problem.
+
+If Admin gave you a code, just send it here now.
+
+Example: `D98-8K2P9X`
+
+👇 Type / Send your code:"""
+
 VIPS = {
     "gold": {"name": "🥇 GOLD VIP - BANKER TICKET", "desc": "2-5 Odds Daily.", "plans": ["3 Days - €20", "1 Week - €40", "1 Month - €100"], "bold": "*GOLD VIP*"},
     "single": {"name": "🥈 VALUE SINGLE VIP", "desc": "1 Match A Day.", "plans": ["1 Week - €35", "1 Month - €80"], "bold": "*VALUE SINGLE VIP*"},
@@ -125,6 +135,7 @@ def edit(chat_id, msg_id, text, keyboard=None):
 
 def vip_keyboard():
     kb = [[{"text": v["name"], "callback_data": f"vip_{k}"}] for k, v in VIPS.items()]
+    kb.append([{"text": "🎟️ I Have A Code - Redeem Access", "callback_data": "redeem"}])
     kb.append([{"text": "🆘 Contact Support - Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}])
     kb.append([{"text": "📚 VIP Archives - Past Wins & Proof", "callback_data": "archives"}])
     return kb
@@ -173,6 +184,28 @@ def save_subs(d):
         with open("subs.json","w") as f: json.dump(d,f)
     except Exception as e: print("Save error", e)
 
+def load_codes():
+    try:
+        if REDIS_URL and REDIS_TOKEN:
+            r = requests.get(f"{REDIS_URL}/get/codes", headers={"Authorization": f"Bearer {REDIS_TOKEN}"}, timeout=5).json()
+            if r.get("result"):
+                return json.loads(r["result"])
+            return {}
+        with open("codes.json") as f: return json.load(f)
+    except: return {}
+
+def save_codes(d):
+    try:
+        if REDIS_URL and REDIS_TOKEN:
+            val = urllib.parse.quote(json.dumps(d))
+            requests.post(f"{REDIS_URL}/set/codes/{val}", headers={"Authorization": f"Bearer {REDIS_TOKEN}"}, timeout=5)
+            return
+        with open("codes.json","w") as f: json.dump(d,f)
+    except Exception as e: print("Save code error", e)
+
+def gen_code():
+    return "D98-" + "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
+
 def get_days(plan):
     if "3 Days" in plan: return 3
     if "1 Week" in plan: return 7
@@ -211,11 +244,7 @@ def verify_usdt(tx_hash, min_amount):
         print("Verify error", e)
         return False, "Could not check blockchain, try again"
 
-def auto_approve(chat_id, username=""):
-    s = user_state.get(chat_id, {})
-    vip_key = s.get("vip", "gold")
-    plan = s.get("plan", "")
-    days = get_days(plan)
+def grant_vip(chat_id, vip_key, plan, days, source="CODE"):
     expiry = datetime.datetime.now() + datetime.timedelta(days=days)
     subs = load_subs()
     subs[str(chat_id)] = {"vip": vip_key, "plan": plan, "expiry": expiry.isoformat(), "reminded": False, "groups": get_groups_for_vip(vip_key)}
@@ -225,7 +254,15 @@ def auto_approve(chat_id, username=""):
         r = api("createChatInviteLink", {"chat_id": int(gid), "member_limit": 1, "expire_date": int(expiry.timestamp())})
         if r.get("result"): links_text += r["result"]["invite_link"] + "\n"
     if not links_text: links_text = "Contact admin for link - bot must be admin in channel"
-    send(chat_id, f"✅ *Payment Approved Automatically!* Welcome 👑\n\nPlan: *{plan}*\nExpires: *{expiry.strftime('%d %b %Y')}* ({days} days)\n\n👉 *JOIN VIP CHANNEL HERE:*\n{links_text}\n\nYou'll get a reminder 1 day before expiry.")
+    send(chat_id, f"✅ *Payment Approved!* Welcome 👑\n\nPlan: *{plan}*\nExpires: *{expiry.strftime('%d %b %Y')}* ({days} days)\n\n👉 *JOIN VIP CHANNEL HERE:*\n{links_text}\n\nYou'll get a reminder 1 day before expiry.")
+    return expiry
+
+def auto_approve(chat_id, username=""):
+    s = user_state.get(chat_id, {})
+    vip_key = s.get("vip", "gold")
+    plan = s.get("plan", "")
+    days = get_days(plan)
+    grant_vip(chat_id, vip_key, plan, days, "USDT")
     send(ADMIN_ID, f"🤖 *AUTO-APPROVED USDT*\nUser: @{username} ({chat_id})\nPlan: {plan}\nTX: {s.get('usdt_tx','')}\nScreenshot was sent")
 
 user_state = {}
@@ -237,13 +274,78 @@ def handle_update(upd):
         text = (msg.get("text", "") or "").strip()
         username = msg["from"].get("username", "")
         has_photo = "photo" in msg
+        is_admin = str(chat_id) == str(ADMIN_ID)
+
+        # ADMIN GENCODE
+        if text.startswith("/gencode") and is_admin:
+            parts = text.split()
+            if len(parts) < 3:
+                send(chat_id, "Usage:\n`/gencode gold 7`\n`/gencode all 30`\n`/gencode single 3`\n`/gencode classic 7`\n\nvip = gold / single / classic / all\ndays = 3 / 7 / 30")
+                return
+            vip_key = parts[1].lower()
+            try: days = int(parts[2])
+            except: days = 7
+            if vip_key not in VIPS:
+                send(chat_id, "❌ VIP must be: gold / single / classic / all")
+                return
+            code = gen_code()
+            codes = load_codes()
+            codes[code] = {"vip": vip_key, "days": days, "plan": f"{VIPS[vip_key]['name']} - {days} Days (CODE)", "used": False, "used_by": None, "created": datetime.datetime.now().isoformat()}
+            save_codes(codes)
+            send(chat_id, f"✅ *CODE GENERATED*\n\nCode: `{code}`\nVIP: {VIPS[vip_key]['name']}\nDuration: {days} days\n\nSend this code to your customer. They tap *🎟️ I Have A Code* in the bot and enter it.")
+            return
+        if text.startswith("/codes") and is_admin:
+            codes = load_codes()
+            if not codes:
+                send(chat_id, "No codes yet. Use /gencode")
+                return
+            txt = "🎟️ *ALL CODES:*\n\n"
+            for c, info in codes.items():
+                status = "✅ USED" if info.get("used") else "🟢 ACTIVE"
+                txt += f"`{c}` - {info['vip']} {info['days']}d - {status}\n"
+            send(chat_id, txt)
+            return
         if text == "/start":
             user_state[chat_id] = {}
             send(chat_id, WELCOME, vip_keyboard())
         elif text == "/help":
             send(chat_id, HELP_TEXT, [[{"text": "💬 Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}, {"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
+        elif text.startswith("/redeem"):
+            parts = text.split()
+            if len(parts) >= 2:
+                code = parts[1].upper().strip()
+                codes = load_codes()
+                info = codes.get(code)
+                if not info:
+                    send(chat_id, "❌ Invalid code. Check and try again, or contact Admin.")
+                    return
+                if info.get("used"):
+                    send(chat_id, "❌ This code was already used.")
+                    return
+                info["used"] = True; info["used_by"] = chat_id; save_codes(codes)
+                grant_vip(chat_id, info["vip"], info["plan"], info["days"], "CODE")
+                send(ADMIN_ID, f"🎟️ *CODE REDEEMED*\nCode: `{code}`\nUser: @{username} ({chat_id})\nVIP: {info['vip']} - {info['days']} days")
+                return
+            else:
+                user_state[chat_id] = {"awaiting_code": True}
+                send(chat_id, REDEEM_TEXT, [[{"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
         elif text.startswith("/"):
             pass
+        elif user_state.get(chat_id, {}).get("awaiting_code"):
+            code = text.upper().strip().split()[0]
+            codes = load_codes()
+            info = codes.get(code)
+            if not info:
+                send(chat_id, "❌ Invalid code. Try again or contact Admin @daily98admin")
+                return
+            if info.get("used"):
+                send(chat_id, "❌ This code was already used.")
+                user_state[chat_id] = {}
+                return
+            info["used"] = True; info["used_by"] = chat_id; save_codes(codes)
+            user_state[chat_id] = {}
+            grant_vip(chat_id, info["vip"], info["plan"], info["days"], "CODE")
+            send(ADMIN_ID, f"🎟️ *CODE REDEEMED*\nCode: `{code}`\nUser: @{username} ({chat_id})\nVIP: {info['vip']} - {info['days']} days")
         elif user_state.get(chat_id, {}).get("awaiting_hash"):
             s = user_state.get(chat_id, {})
             if has_photo:
@@ -292,7 +394,10 @@ def handle_update(upd):
         data = cb["data"]
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
 
-        if data == "archives":
+        if data == "redeem":
+            user_state[chat_id] = {"awaiting_code": True}
+            edit(chat_id, msg_id, REDEEM_TEXT, [[{"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
+        elif data == "archives":
             edit(chat_id, msg_id, ARCHIVES_TEXT, [[{"text": "📚 Open VIP Archives", "url": ARCHIVES_LINK}], [{"text": "👑 Join VIP Now", "callback_data": "back_vips"}], [{"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
         elif data == "help":
             edit(chat_id, msg_id, HELP_TEXT, [[{"text": "💬 Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}, {"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
@@ -348,17 +453,8 @@ def handle_update(upd):
             vip_key = s.get("vip","gold")
             plan = s.get("plan","")
             days = get_days(plan)
-            expiry = datetime.datetime.now() + datetime.timedelta(days=days)
-            subs = load_subs()
-            subs[str(tid)] = {"vip": vip_key, "plan": plan, "expiry": expiry.isoformat(), "reminded": False, "groups": get_groups_for_vip(vip_key)}
-            save_subs(subs)
-            links_text = ""
-            for gid in get_groups_for_vip(vip_key):
-                r = api("createChatInviteLink", {"chat_id": int(gid), "member_limit": 1, "expire_date": int(expiry.timestamp())})
-                if r.get("result"): links_text += r["result"]["invite_link"] + "\n"
-            if not links_text: links_text = "Contact admin for link - bot must be admin in channel"
-            send(tid, f"✅ *Payment Approved!* Welcome 👑\n\nPlan: *{plan}*\nExpires: *{expiry.strftime('%d %b %Y')}* ({days} days)\n\n👉 *JOIN VIP CHANNEL HERE:*\n{links_text}\n\nYou'll get a reminder 1 day before expiry.")
-            edit(chat_id, msg_id, f"✅ Approved! Expires {expiry.strftime('%d %b %Y')}")
+            grant_vip(tid, vip_key, plan, days, "MANUAL")
+            edit(chat_id, msg_id, f"✅ Approved! Expires {(datetime.datetime.now()+datetime.timedelta(days=days)).strftime('%d %b %Y')}")
         elif data.startswith("decline_"):
             tid = int(data.split("_")[1])
             send(tid, "❌ Payment not confirmed. Please contact admin.")
