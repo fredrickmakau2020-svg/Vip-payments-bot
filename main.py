@@ -85,6 +85,7 @@ def handle_update(upd):
             # Proof
             s = user_state.get(chat_id, {})
             vip = VIPS.get(s.get("vip", ""), {})
+            api("forwardMessage", {"chat_id": ADMIN_ID, "from_chat_id": chat_id, "message_id": msg["message_id"]})
             send(ADMIN_ID, f"💰 NEW PAYMENT\nUser: @{username} ({chat_id})\nVIP: {vip.get('name','Unknown')}\nPlan: {s.get('plan')}\nMethod: {s.get('payment')}\nProof: {text}", approve_keyboard(chat_id))
             send(chat_id, "📩 Proof received! Admin will approve you shortly.")
 
