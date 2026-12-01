@@ -79,7 +79,7 @@ def handle_update(upd):
         if text == "/start":
             user_state[chat_id] = {}
             send(chat_id, "👑 Welcome to PREMIUM VIP!\n\nChoose your VIP Plan:", vip_keyboard())
-        elif text.startswith("/") or text == "":
+        elif text.startswith("/"):
             pass
         else:
             # Proof
