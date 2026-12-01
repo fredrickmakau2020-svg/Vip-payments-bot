@@ -53,10 +53,12 @@ def vip_keyboard():
     return [[{"text": v["name"], "callback_data": f"vip_{k}"}] for k, v in VIPS.items()]
 
 def plans_keyboard(vip_key):
-    return [[{"text": p, "callback_data": f"plan_{vip_key}_{i}"}] for i, p in enumerate(VIPS[vip_key]["plans"])]
+    kb = [[{"text": p, "callback_data": f"plan_{vip_key}_{i}"}] for i, p in enumerate(VIPS[vip_key]["plans"])]
+    kb.append([{"text": "⬅️ Back", "callback_data": "back_vips"}])
+    return kb
 
-def pay_keyboard():
-    return [
+def pay_keyboard(vip_key="gold"):
+    kb = [
         [{"text": "💎 Crypto USDT", "callback_data": "pay_usdt"}],
         [{"text": "🅿️ PayPal", "callback_data": "pay_paypal"}],
         [{"text": "💳 Skrill", "callback_data": "pay_skrill"}],
@@ -64,11 +66,12 @@ def pay_keyboard():
         [{"text": "📱 Mobile Money", "callback_data": "pay_mobile"}],
         [{"text": "🌍 Western Union / MoneyGram", "callback_data": "pay_wu"}],
     ]
+    kb.append([{"text": "⬅️ Back", "callback_data": f"back_plans_{vip_key}"}])
+    return kb
 
 def approve_keyboard(user_id):
     return [[{"text": "✅ Approve", "callback_data": f"approve_{user_id}"}, {"text": "❌ Decline", "callback_data": f"decline_{user_id}"}]]
 
-# --- VIP CHANNELS + SUBS ---
 def load_subs():
     try:
         with open("subs.json") as f: return json.load(f)
@@ -118,7 +121,20 @@ def handle_update(upd):
         data = cb["data"]
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
 
-        if data.startswith("vip_"):
+        if data == "back_vips":
+            user_state[chat_id] = {}
+            edit(chat_id, msg_id, "👑 Welcome to PREMIUM VIP!\n\nChoose your VIP Plan:", vip_keyboard())
+
+        elif data.startswith("back_plans_"):
+            vip_key = data.split("_")[2]
+            vip = VIPS[vip_key]
+            txt = f"{vip['name']}\n{vip['desc']}\n\n💰 PRICE LIST:\n"
+            for p in vip["plans"]:
+                txt += f"• {p}\n"
+            txt += "\nChoose duration:"
+            edit(chat_id, msg_id, txt, plans_keyboard(vip_key))
+
+        elif data.startswith("vip_"):
             vip_key = data.split("_")[1]
             user_state[chat_id] = {"vip": vip_key}
             vip = VIPS[vip_key]
@@ -132,13 +148,22 @@ def handle_update(upd):
             _, vip_key, idx = data.split("_")
             plan = VIPS[vip_key]["plans"][int(idx)]
             user_state[chat_id] = {"vip": vip_key, "plan": plan}
-            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key]['name']}\n{plan}\n\nChoose Payment Method:", pay_keyboard())
+            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key]['name']}\n{plan}\n\nChoose Payment Method:", pay_keyboard(vip_key))
 
         elif data.startswith("pay_"):
             pay_key = data.split("_")[1]
             if chat_id in user_state:
                 user_state[chat_id]["payment"] = pay_key
-            edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.")
+            vip_key = user_state.get(chat_id, {}).get("vip", "gold")
+            kb = [[{"text": "⬅️ Back", "callback_data": f"back_pay_{vip_key}"}]]
+            # keep back to payment list - use back_plans logic via special callback
+            edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}"}]])
+
+        elif data.startswith("back_to_pay_"):
+            vip_key = data.split("_")[3]
+            s = user_state.get(chat_id, {})
+            plan = s.get("plan", "")
+            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key]['name']}\n{plan}\n\nChoose Payment Method:", pay_keyboard(vip_key))
 
         elif data.startswith("approve_"):
             tid = int(data.split("_")[1])
