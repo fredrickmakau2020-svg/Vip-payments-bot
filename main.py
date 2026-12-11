@@ -169,7 +169,7 @@ def paypal_get_token():
     tok, _ = paypal_get_token_debug()
     return tok
 
-# --- INVOICE FLOW (Guest Checkout) - FIXED ---
+# --- INVOICE FLOW (Guest Checkout) - FIXED ID EXTRACTION ---
 def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     token, err = paypal_get_token_debug()
     if not token:
@@ -182,7 +182,6 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     pending = load_pending()
     pending[invoice_number] = {"chat_id": chat_id, "vip": vip_key, "plan": plan, "eur": eur, "usd": usd, "created": datetime.datetime.now().isoformat(), "type": "invoice"}
     save_pending(pending)
-    # FIXED: Recipient must NOT be same as invoicer email, use unique dummy per user
     recipient_email = payer_email or f"customer-{chat_id}@daily98.vip"
     payload = {
         "detail": {
@@ -204,10 +203,24 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
         "configuration": {"partial_payment": {"allow_partial_payment": False}, "allow_tip": False, "tax_calculated_after_discount": False, "is_amount_payable": True}
     }
     r = requests.post(f"{PAYPAL_API}/v2/invoicing/invoices", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json=payload, timeout=15)
-    j = r.json()
-    paypal_invoice_id = j.get("id")
+    try:
+        j = r.json()
+    except:
+        j = {}
+    # FIXED: PayPal returns ID inside links -> href sometimes, check both places
+    paypal_invoice_id = None
+    if isinstance(j, dict):
+        paypal_invoice_id = j.get("id")
+        if not paypal_invoice_id:
+            for link in j.get("links", []):
+                if link.get("rel") == "self":
+                    paypal_invoice_id = link.get("href", "").split("/")[-1].split("?")[0]
+                    break
+        # Also handle case where j itself is a single link dict
+        if not paypal_invoice_id and j.get("rel") == "self":
+            paypal_invoice_id = j.get("href", "").split("/")[-1].split("?")[0]
     if not paypal_invoice_id:
-        print("PayPal invoice create fail:", j)
+        print("PayPal invoice create fail:", j, "status:", r.status_code)
         return {"error": str(j)[:500]}
     pending[invoice_number]["paypal_id"] = paypal_invoice_id
     save_pending(pending)
@@ -215,9 +228,10 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     print("PayPal invoice send:", r2.status_code, r2.text[:500])
     r3 = requests.get(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}", headers={"Authorization": f"Bearer {token}"}, timeout=10).json()
     approve_url = None
-    for link in r3.get("links", []):
-        if link.get("rel") in ["payer-view", "approve", "payment"]:
-            approve_url = link.get("href")
+    if isinstance(r3, dict):
+        for link in r3.get("links", []):
+            if link.get("rel") in ["payer-view", "approve", "payment"]:
+                approve_url = link.get("href")
     if not approve_url:
         approve_url = f"https://www.paypal.com/invoice/p/#/{paypal_invoice_id}"
     return {"approve_url": approve_url, "paypal_id": paypal_invoice_id, "usd": usd, "eur": eur, "order_id": invoice_number}
