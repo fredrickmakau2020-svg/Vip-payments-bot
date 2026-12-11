@@ -169,12 +169,12 @@ def paypal_get_token():
     tok, _ = paypal_get_token_debug()
     return tok
 
-# --- NEW: INVOICE FLOW (Guest Checkout) ---
+# --- INVOICE FLOW (Guest Checkout) - FIXED ---
 def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     token, err = paypal_get_token_debug()
     if not token:
         print("PayPal token fail:", err)
-        return None
+        return {"error": err}
     plan = VIPS[vip_key]["plans"][plan_idx]
     eur = get_price(plan)
     usd = eur_to_usd(eur)
@@ -182,11 +182,8 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     pending = load_pending()
     pending[invoice_number] = {"chat_id": chat_id, "vip": vip_key, "plan": plan, "eur": eur, "usd": usd, "created": datetime.datetime.now().isoformat(), "type": "invoice"}
     save_pending(pending)
-
-    # Use payer email if provided, else use merchant email as placeholder recipient.
-    # PayPal Invoice API requires a recipient - we use a dummy that user can change on PayPal page.
-    recipient_email = payer_email or PAYPAL_EMAIL
-
+    # FIXED: Recipient must NOT be same as invoicer email, use unique dummy per user
+    recipient_email = payer_email or f"customer-{chat_id}@daily98.vip"
     payload = {
         "detail": {
             "invoice_number": invoice_number,
@@ -211,19 +208,16 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     paypal_invoice_id = j.get("id")
     if not paypal_invoice_id:
         print("PayPal invoice create fail:", j)
-        return None
+        return {"error": str(j)[:500]}
     pending[invoice_number]["paypal_id"] = paypal_invoice_id
     save_pending(pending)
-    # Send invoice -> generates shareable payment link with Guest Card option
     r2 = requests.post(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}/send", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json={}, timeout=15)
     print("PayPal invoice send:", r2.status_code, r2.text[:500])
-    # Get invoice details to find payment link
     r3 = requests.get(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}", headers={"Authorization": f"Bearer {token}"}, timeout=10).json()
     approve_url = None
     for link in r3.get("links", []):
         if link.get("rel") in ["payer-view", "approve", "payment"]:
             approve_url = link.get("href")
-    # Fallback: PayPal invoice payer view URL pattern
     if not approve_url:
         approve_url = f"https://www.paypal.com/invoice/p/#/{paypal_invoice_id}"
     return {"approve_url": approve_url, "paypal_id": paypal_invoice_id, "usd": usd, "eur": eur, "order_id": invoice_number}
@@ -636,8 +630,8 @@ def handle_update(upd):
             elif pay_key == "paypal":
                 res = paypal_create_invoice(chat_id, vip_key, plan_idx)
                 if not res or not res.get("approve_url"):
-                    _, err = paypal_get_token_debug()
-                    edit(chat_id, msg_id, f"❌ PayPal is not connected yet.\n\nDebug: {err}\n\nContact Admin @daily98admin.\n\nOr use USDT / Card.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
+                    err = res.get("error", "Unknown") if isinstance(res, dict) else "Unknown"
+                    edit(chat_id, msg_id, f"❌ PayPal invoice failed.\n\nDebug: {err}\n\nContact Admin @daily98admin.\n\nOr use USDT / Card.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
                 else:
                     edit(chat_id, msg_id, f"🅿️ *PAYPAL - AUTO (Guest Card Available)*\n\nPlan: *{plan}*\nAmount: *${res['usd']:.2f} USD* (€{res['eur']})\n\n👇 *Tap below to pay:*\nOn PayPal page, choose *Pay with Debit or Credit Card* — NO PayPal account needed.\n\nAfter payment, bot will auto-approve you in seconds.\n\nDo NOT close the bot.", [[{"text": f"🅿️ Pay ${res['usd']:.2f} on PayPal - Card or PayPal", "url": res["approve_url"]}], [{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
             else:
@@ -709,8 +703,6 @@ def paypal_webhook():
         event = data.get("event_type", "")
         resource = data.get("resource", {})
         pending = load_pending()
-
-        # --- INVOICE PAID (Guest flow) ---
         if event in ["INVOICING.INVOICE.PAID", "INVOICING.INVOICE.PAID_FOR_PARTIAL_PAYMENT"]:
             inv = resource.get("detail", {})
             invoice_number = inv.get("invoice_number") or resource.get("invoice_number") or ""
@@ -729,15 +721,12 @@ def paypal_webhook():
             else:
                 print("PayPal webhook: no matching invoice", invoice_number, paypal_invoice_id)
             return "OK", 200
-
-        # --- ORDER / CAPTURE (fallback for old orders) ---
         if event in ["CHECKOUT.ORDER.APPROVED", "PAYMENT.CAPTURE.COMPLETED", "CHECKOUT.ORDER.COMPLETED"]:
             ref = ""
             paypal_order_id = resource.get("id", "")
             if "purchase_units" in resource:
                 for pu in resource["purchase_units"]:
                     ref = pu.get("reference_id", "")
-            # Also check invoice_number in capture
             if not ref:
                 ref = resource.get("invoice_id", "") or resource.get("custom_id", "")
             target = None; target_key = None
