@@ -86,21 +86,16 @@ VIPS = {
     "all": {"name": "🔥 BEST VALUE - ALL 3 PLANS", "desc": "Gold + Single + Classic.", "plans": ["1 Week - €69 (Save €36)", "1 Month - €150 (Save €100)"], "bold": "*ALL 3 PLANS*"},
 }
 
-# --- CORRECT EUR -> USDT CONVERSION ---
-# Cache rate for 1 hour so bot is fast
 _rate_cache = {"rate": 1.17, "time": 0}
 
 def get_eur_to_usdt_rate():
     now = time.time()
-    # Use cached rate if < 1 hour old
     if now - _rate_cache["time"] < 3600 and _rate_cache["rate"]:
         return _rate_cache["rate"]
     try:
-        # CoinGecko: EUR -> USDT price
         r = requests.get("https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=eur", timeout=5).json()
-        eur_per_usdt = r["tether"]["eur"]  # e.g. 0.85 EUR = 1 USDT
+        eur_per_usdt = r["tether"]["eur"]
         rate = 1 / eur_per_usdt if eur_per_usdt else 1.17
-        # Sanity check: rate should be 1.05 - 1.35
         if 1.05 < rate < 1.35:
             _rate_cache["rate"] = rate
             _rate_cache["time"] = now
@@ -108,7 +103,6 @@ def get_eur_to_usdt_rate():
     except Exception as e:
         print("Rate fetch error", e)
     try:
-        # Fallback: exchangerate.host
         r = requests.get("https://api.exchangerate.host/convert?from=EUR&to=USD", timeout=5).json()
         rate = r.get("result", 1.17)
         if 1.05 < rate < 1.35:
@@ -196,6 +190,19 @@ def edit(chat_id, msg_id, text, keyboard=None):
         data.pop("parse_mode", None)
         r = api("editMessageText", data)
     return r
+
+def edit_back_to_pay(chat_id, msg_id, text, keyboard=None):
+    # FIX: QR message is a PHOTO, not text. editMessageText fails on photos.
+    # Try: 1) edit text 2) edit caption 3) delete + resend as text
+    r = api("editMessageText", {"chat_id": chat_id, "message_id": msg_id, "text": text, "parse_mode": "Markdown", "reply_markup": {"inline_keyboard": keyboard} if keyboard else None})
+    if r.get("ok"):
+        return r
+    r2 = api("editMessageCaption", {"chat_id": chat_id, "message_id": msg_id, "caption": text, "parse_mode": "Markdown", "reply_markup": {"inline_keyboard": keyboard} if keyboard else None})
+    if r2.get("ok"):
+        return r2
+    # Last resort: delete QR photo and send fresh text message
+    api("deleteMessage", {"chat_id": chat_id, "message_id": msg_id})
+    return send(chat_id, text, keyboard)
 
 def vip_keyboard():
     kb = [[{"text": v["name"], "callback_data": f"vip_{k}"}] for k, v in VIPS.items()]
@@ -538,7 +545,8 @@ def handle_update(upd):
             plan_idx = int(parts[4]) if len(parts) > 4 else 0
             s = user_state.get(chat_id, {})
             plan = s.get("plan", "")
-            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:", pay_keyboard(vip_key, plan_idx))
+            # FIXED: Use edit_back_to_pay which handles PHOTO (QR) messages
+            edit_back_to_pay(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:", pay_keyboard(vip_key, plan_idx))
         elif data.startswith("approve_"):
             tid = int(data.split("_")[1])
             s = user_state.get(tid, {})
