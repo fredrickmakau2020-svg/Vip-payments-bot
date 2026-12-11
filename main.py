@@ -145,16 +145,37 @@ PAYMENTS = {
     "wu": f"🌍 *WESTERN UNION / MONEYGRAM*\nName: {WU_NAME}\nCountry: {WU_COUNTRY}\nContact: {WU_CONTACT}\n\nSend: MTCN + Sender Name + Country + Receipt Photo",
 }
 
+def paypal_get_token_debug():
+    # Returns (token, error_msg) for debugging
+    cid = (PAYPAL_CLIENT_ID or "").strip()
+    sec = (PAYPAL_SECRET or "").strip()
+    if not cid or not sec:
+        return None, f"MISSING ENV: CLIENT_ID set={bool(cid)} SECRET set={bool(sec)} MODE={PAYPAL_MODE} API={PAYPAL_API}"
+    if len(cid) < 20:
+        return None, f"CLIENT_ID TOO SHORT: len={len(cid)} starts={cid[:5]}... Did you paste Webhook ID instead of Client ID?"
+    if len(sec) < 20:
+        return None, f"SECRET TOO SHORT: len={len(sec)}"
+    try:
+        auth = base64.b64encode(f"{cid}:{sec}".encode()).decode()
+        r = requests.post(f"{PAYPAL_API}/v1/oauth2/token", headers={"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"}, data={"grant_type": "client_credentials"}, timeout=10)
+        j = r.json()
+        if r.status_code != 200:
+            return None, f"PayPal rejected: HTTP {r.status_code} - {j.get('error')} - {j.get('error_description')} - Check if Client ID/Secret are from LIVE app, not Sandbox. MODE={PAYPAL_MODE}"
+        tok = j.get("access_token")
+        if not tok:
+            return None, f"No token in response: {str(j)[:300]}"
+        return tok, "OK"
+    except Exception as e:
+        return None, f"Network error: {e}"
+
 def paypal_get_token():
-    if not PAYPAL_CLIENT_ID or not PAYPAL_SECRET:
-        return None
-    auth = base64.b64encode(f"{PAYPAL_CLIENT_ID}:{PAYPAL_SECRET}".encode()).decode()
-    r = requests.post(f"{PAYPAL_API}/v1/oauth2/token", headers={"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"}, data={"grant_type": "client_credentials"}, timeout=10).json()
-    return r.get("access_token")
+    tok, _ = paypal_get_token_debug()
+    return tok
 
 def paypal_create_order(chat_id, vip_key, plan_idx):
-    token = paypal_get_token()
+    token, err = paypal_get_token_debug()
     if not token:
+        print("PayPal token fail:", err)
         return None
     plan = VIPS[vip_key]["plans"][plan_idx]
     eur = get_price(plan)
@@ -173,6 +194,9 @@ def paypal_create_order(chat_id, vip_key, plan_idx):
     if paypal_id and order_id in pending:
         pending[order_id]["paypal_id"] = paypal_id
         save_pending(pending)
+    if not approve:
+        print("PayPal order fail:", r)
+        return None
     return {"approve_url": approve, "paypal_id": paypal_id, "usd": usd, "eur": eur, "order_id": order_id}
 
 def load_pending():
@@ -410,6 +434,13 @@ def handle_update(upd):
         if text in ["🆘 Support", "Support"]:
             send(chat_id, HELP_TEXT, [[{"text": "💬 Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}]])
             return
+        if text == "/paypal_test" and is_admin:
+            tok, err = paypal_get_token_debug()
+            if tok:
+                send(chat_id, f"✅ *PayPal CONNECTED!*\nMODE={PAYPAL_MODE}\nAPI={PAYPAL_API}\nToken starts: {tok[:10]}...\n\nNow test PayPal button again.")
+            else:
+                send(chat_id, f"❌ *PayPal FAILED:*\n{err}\n\nFix this in Render envs, then redeploy.")
+            return
         if text.startswith("/gencode") and is_admin:
             parts = text.split()
             if len(parts) < 3:
@@ -576,7 +607,8 @@ def handle_update(upd):
             elif pay_key == "paypal":
                 res = paypal_create_order(chat_id, vip_key, plan_idx)
                 if not res or not res.get("approve_url"):
-                    edit(chat_id, msg_id, f"❌ PayPal is not connected yet. Please contact Admin @daily98admin.\n\nOr use USDT / Card.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
+                    _, err = paypal_get_token_debug()
+                    edit(chat_id, msg_id, f"❌ PayPal is not connected yet.\n\nDebug: {err}\n\nContact Admin @daily98admin.\n\nOr use USDT / Card.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
                 else:
                     edit(chat_id, msg_id, f"🅿️ *PAYPAL - AUTO*\n\nPlan: *{plan}*\nAmount: *${res['usd']:.2f} USD* (€{res['eur']})\n\n👇 *Tap below to pay securely on PayPal:*\nAfter payment, bot will auto-approve you in seconds.\n\nDo NOT close the bot.", [[{"text": f"🅿️ Pay ${res['usd']:.2f} on PayPal", "url": res["approve_url"]}], [{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
             else:
