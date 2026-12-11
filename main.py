@@ -192,15 +192,8 @@ def edit(chat_id, msg_id, text, keyboard=None):
     return r
 
 def edit_back_to_pay(chat_id, msg_id, text, keyboard=None):
-    # FIX: QR message is a PHOTO, not text. editMessageText fails on photos.
-    # Try: 1) edit text 2) edit caption 3) delete + resend as text
-    r = api("editMessageText", {"chat_id": chat_id, "message_id": msg_id, "text": text, "parse_mode": "Markdown", "reply_markup": {"inline_keyboard": keyboard} if keyboard else None})
-    if r.get("ok"):
-        return r
-    r2 = api("editMessageCaption", {"chat_id": chat_id, "message_id": msg_id, "caption": text, "parse_mode": "Markdown", "reply_markup": {"inline_keyboard": keyboard} if keyboard else None})
-    if r2.get("ok"):
-        return r2
-    # Last resort: delete QR photo and send fresh text message
+    # FIXED V2: NEVER use editMessageCaption - it keeps the QR photo.
+    # Always DELETE the QR photo message and send a fresh TEXT message.
     api("deleteMessage", {"chat_id": chat_id, "message_id": msg_id})
     return send(chat_id, text, keyboard)
 
@@ -545,7 +538,7 @@ def handle_update(upd):
             plan_idx = int(parts[4]) if len(parts) > 4 else 0
             s = user_state.get(chat_id, {})
             plan = s.get("plan", "")
-            # FIXED: Use edit_back_to_pay which handles PHOTO (QR) messages
+            # FIXED V2: Delete QR photo, send fresh text - no caption edit
             edit_back_to_pay(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:", pay_keyboard(vip_key, plan_idx))
         elif data.startswith("approve_"):
             tid = int(data.split("_")[1])
