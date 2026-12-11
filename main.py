@@ -169,7 +169,7 @@ def paypal_get_token():
     tok, _ = paypal_get_token_debug()
     return tok
 
-# --- INVOICE FLOW (Guest Checkout) - FIXED ID EXTRACTION ---
+# --- INVOICE FLOW (Guest Checkout) - FIXED LINK ---
 def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     token, err = paypal_get_token_debug()
     if not token:
@@ -207,7 +207,6 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
         j = r.json()
     except:
         j = {}
-    # FIXED: PayPal returns ID inside links -> href sometimes, check both places
     paypal_invoice_id = None
     if isinstance(j, dict):
         paypal_invoice_id = j.get("id")
@@ -216,7 +215,6 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
                 if link.get("rel") == "self":
                     paypal_invoice_id = link.get("href", "").split("/")[-1].split("?")[0]
                     break
-        # Also handle case where j itself is a single link dict
         if not paypal_invoice_id and j.get("rel") == "self":
             paypal_invoice_id = j.get("href", "").split("/")[-1].split("?")[0]
     if not paypal_invoice_id:
@@ -226,14 +224,24 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     save_pending(pending)
     r2 = requests.post(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}/send", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json={}, timeout=15)
     print("PayPal invoice send:", r2.status_code, r2.text[:500])
-    r3 = requests.get(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}", headers={"Authorization": f"Bearer {token}"}, timeout=10).json()
+    # Get invoice to find payer link - FIXED: look for any invoice/p/ link, fix /#/ pattern
     approve_url = None
-    if isinstance(r3, dict):
-        for link in r3.get("links", []):
-            if link.get("rel") in ["payer-view", "approve", "payment"]:
-                approve_url = link.get("href")
+    try:
+        r3 = requests.get(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}", headers={"Authorization": f"Bearer {token}"}, timeout=10).json()
+        if isinstance(r3, dict):
+            for link in r3.get("links", []):
+                href = link.get("href", "")
+                if "invoice/p/" in href or link.get("rel") in ["payer-view", "approve", "payment"]:
+                    approve_url = href
+                    break
+    except Exception as e:
+        print("PayPal get invoice error:", e)
     if not approve_url:
-        approve_url = f"https://www.paypal.com/invoice/p/#/{paypal_invoice_id}"
+        # FIXED: Correct PayPal payer link - NO slash after #
+        approve_url = f"https://www.paypal.com/invoice/p/#{paypal_invoice_id}"
+    # FIXED: Normalize any wrong /#/ pattern PayPal returns
+    if approve_url:
+        approve_url = approve_url.replace("/invoice/p/#/", "/invoice/p/#")
     return {"approve_url": approve_url, "paypal_id": paypal_invoice_id, "usd": usd, "eur": eur, "order_id": invoice_number}
 
 def load_pending():
