@@ -1,4 +1,4 @@
-import os, time, threading, requests, json, datetime, urllib.parse, re, random, string
+import os, time, threading, requests, json, datetime, urllib.parse, re, random, string, base64
 from flask import Flask, request
 
 TOKEN = os.environ.get("BOT_TOKEN")
@@ -7,7 +7,13 @@ BASE = f"https://api.telegram.org/bot{TOKEN}"
 REDIS_URL = os.environ.get("UPSTASH_REDIS_REST_URL")
 REDIS_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN")
 
-PAYPAL = "musaucynthia2025@gmail.com"
+PAYPAL_CLIENT_ID = os.environ.get("PAYPAL_CLIENT_ID")
+PAYPAL_SECRET = os.environ.get("PAYPAL_SECRET")
+PAYPAL_MODE = os.environ.get("PAYPAL_MODE", "live")
+PAYPAL_API = "https://api-m.paypal.com" if PAYPAL_MODE == "live" else "https://api-m.sandbox.paypal.com"
+PAYPAL_DESCRIPTOR = "Daily98 Sports Analysis"
+
+PAYPAL_EMAIL = "musaucynthia2025@gmail.com"
 SKRILL = "daily98payments@gmail.com"
 MPESA = "+254721786896 (Cynthia Musau)"
 AIRTEL = "+254732065233"
@@ -87,7 +93,6 @@ VIPS = {
 }
 
 _rate_cache = {"rate": 1.17, "time": 0}
-
 def get_eur_to_usdt_rate():
     now = time.time()
     if now - _rate_cache["time"] < 3600 and _rate_cache["rate"]:
@@ -100,8 +105,7 @@ def get_eur_to_usdt_rate():
             _rate_cache["rate"] = rate
             _rate_cache["time"] = now
             return rate
-    except Exception as e:
-        print("Rate fetch error", e)
+    except: pass
     try:
         r = requests.get("https://api.exchangerate.host/convert?from=EUR&to=USD", timeout=5).json()
         rate = r.get("result", 1.17)
@@ -109,8 +113,7 @@ def get_eur_to_usdt_rate():
             _rate_cache["rate"] = rate
             _rate_cache["time"] = now
             return rate
-    except Exception as e:
-        print("Fallback rate error", e)
+    except: pass
     return _rate_cache["rate"]
 
 def get_price(plan):
@@ -122,17 +125,74 @@ def get_usdt_price(plan):
     rate = get_eur_to_usdt_rate()
     return round(eur * rate), rate, eur
 
+def eur_to_usd(eur):
+    try:
+        r = requests.get("https://api.exchangerate.host/convert?from=EUR&to=USD", timeout=5).json()
+        rate = r.get("result", 1.17)
+        if 1.05 < rate < 1.35:
+            return round(eur * rate, 2)
+    except: pass
+    return round(eur * 1.17, 2)
+
 def usdt_text(plan):
     usdt_price, rate, eur = get_usdt_price(plan)
     return f"💎 *CRYPTO USDT (TRC20)*\n\n💰 *SEND EXACTLY: {usdt_price} USDT*\nPlan: {plan}\nRate: 1 EUR = {rate:.2f} USDT (live rate)\nSo €{eur} = {usdt_price} USDT\n\n📷 *Scan QR above* or copy address below:\n`{USDT}`\nNetwork: TRC20 - NOT Binance Pay, send on-chain\n\n*AUTOMATIC:* Send BOTH here:\n1️⃣ Screenshot of payment\n2️⃣ Transaction Hash (TXID)\n\nBot will verify + approve you instantly."
 
 PAYMENTS = {
-    "paypal": f"🅿️ *PAYPAL*\nSend to:\n`{PAYPAL}`\nFriends & Family\n\nSend screenshot + Email",
     "skrill": f"💳 *SKRILL*\nSend to:\n`{SKRILL}`\n\nSend screenshot + Email",
     "bank": "🏦 *BANK TRANSFER*\nContact Admin for Bank Details\n\nSend screenshot + Reference",
     "mobile": f"📱 *MOBILE MONEY*\nM-Pesa: {MPESA}\nAirtel: {AIRTEL}\n\nSend Code + Screenshot",
     "wu": f"🌍 *WESTERN UNION / MONEYGRAM*\nName: {WU_NAME}\nCountry: {WU_COUNTRY}\nContact: {WU_CONTACT}\n\nSend: MTCN + Sender Name + Country + Receipt Photo",
 }
+
+def paypal_get_token():
+    if not PAYPAL_CLIENT_ID or not PAYPAL_SECRET:
+        return None
+    auth = base64.b64encode(f"{PAYPAL_CLIENT_ID}:{PAYPAL_SECRET}".encode()).decode()
+    r = requests.post(f"{PAYPAL_API}/v1/oauth2/token", headers={"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"}, data={"grant_type": "client_credentials"}, timeout=10).json()
+    return r.get("access_token")
+
+def paypal_create_order(chat_id, vip_key, plan_idx):
+    token = paypal_get_token()
+    if not token:
+        return None
+    plan = VIPS[vip_key]["plans"][plan_idx]
+    eur = get_price(plan)
+    usd = eur_to_usd(eur)
+    order_id = f"D98-{chat_id}-{int(time.time())}"
+    pending = load_pending()
+    pending[order_id] = {"chat_id": chat_id, "vip": vip_key, "plan": plan, "eur": eur, "usd": usd, "created": datetime.datetime.now().isoformat()}
+    save_pending(pending)
+    payload = {"intent": "CAPTURE", "purchase_units": [{"reference_id": order_id, "description": f"{PAYPAL_DESCRIPTOR} - {plan}", "amount": {"currency_code": "USD", "value": f"{usd:.2f}"}}], "application_context": {"brand_name": "Daily98", "user_action": "PAY_NOW", "shipping_preference": "NO_SHIPPING"}}
+    r = requests.post(f"{PAYPAL_API}/v2/checkout/orders", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json=payload, timeout=10).json()
+    approve = None
+    for link in r.get("links", []):
+        if link.get("rel") == "approve":
+            approve = link.get("href")
+    paypal_id = r.get("id")
+    if paypal_id and order_id in pending:
+        pending[order_id]["paypal_id"] = paypal_id
+        save_pending(pending)
+    return {"approve_url": approve, "paypal_id": paypal_id, "usd": usd, "eur": eur, "order_id": order_id}
+
+def load_pending():
+    try:
+        if REDIS_URL and REDIS_TOKEN:
+            r = requests.get(f"{REDIS_URL}/get/pending_paypal", headers={"Authorization": f"Bearer {REDIS_TOKEN}"}, timeout=5).json()
+            if r.get("result"):
+                return json.loads(r["result"])
+            return {}
+        with open("pending_paypal.json") as f: return json.load(f)
+    except: return {}
+
+def save_pending(d):
+    try:
+        if REDIS_URL and REDIS_TOKEN:
+            val = urllib.parse.quote(json.dumps(d))
+            requests.post(f"{REDIS_URL}/set/pending_paypal/{val}", headers={"Authorization": f"Bearer {REDIS_TOKEN}"}, timeout=5)
+            return
+        with open("pending_paypal.json","w") as f: json.dump(d,f)
+    except Exception as e: print("Save pending error", e)
 
 def api(method, data):
     try:
@@ -152,15 +212,7 @@ def send(chat_id, text, keyboard=None):
     return r
 
 def send_with_bottom_menu(chat_id, text, keyboard=None):
-    bottom = {
-        "keyboard": [
-            [{"text": "📋 Plans"}, {"text": "📊 Status"}],
-            [{"text": "🎟️ Redeem Code"}, {"text": "📚 Archives"}],
-            [{"text": "🆘 Support"}]
-        ],
-        "resize_keyboard": True,
-        "is_persistent": True
-    }
+    bottom = {"keyboard": [[{"text": "📋 Plans"}, {"text": "📊 Status"}], [{"text": "🎟️ Redeem Code"}, {"text": "📚 Archives"}], [{"text": "🆘 Support"}]], "resize_keyboard": True, "is_persistent": True}
     data = {"chat_id": chat_id, "text": text, "parse_mode": "Markdown", "reply_markup": bottom}
     r = api("sendMessage", data)
     if not r.get("ok"):
@@ -192,8 +244,6 @@ def edit(chat_id, msg_id, text, keyboard=None):
     return r
 
 def edit_back_to_pay(chat_id, msg_id, text, keyboard=None):
-    # FIXED V2: NEVER use editMessageCaption - it keeps the QR photo.
-    # Always DELETE the QR photo message and send a fresh TEXT message.
     api("deleteMessage", {"chat_id": chat_id, "message_id": msg_id})
     return send(chat_id, text, keyboard)
 
@@ -217,9 +267,10 @@ def pay_keyboard(vip_key="gold", plan_idx=0):
         kb.append([{"text": f"💳 Pay by Card - {plan} (Visa / Mastercard)", "url": card_url}])
     plan = VIPS[vip_key]["plans"][plan_idx]
     usdt_price, rate, eur = get_usdt_price(plan)
+    usd = eur_to_usd(eur)
     kb += [
         [{"text": f"💎 Crypto USDT (Auto) - {usdt_price} USDT (€{eur})", "callback_data": "pay_usdt"}],
-        [{"text": "🅿️ PayPal", "callback_data": "pay_paypal"}],
+        [{"text": f"🅿️ PayPal (Auto) - ${usd:.2f} (€{eur})", "callback_data": "pay_paypal"}],
         [{"text": "💳 Skrill", "callback_data": "pay_skrill"}],
         [{"text": "🏦 Bank Transfer", "callback_data": "pay_bank"}],
         [{"text": "📱 Mobile Money", "callback_data": "pay_mobile"}],
@@ -279,12 +330,7 @@ def get_days(plan):
     return 7
 
 def get_groups_for_vip(vip_key):
-    g = {
-        "gold": [os.environ.get("GOLD_CHANNEL_ID")],
-        "single": [os.environ.get("SINGLE_CHANNEL_ID")],
-        "classic": [os.environ.get("CLASSIC_CHANNEL_ID")],
-        "all": [os.environ.get("GOLD_CHANNEL_ID"), os.environ.get("SINGLE_CHANNEL_ID"), os.environ.get("CLASSIC_CHANNEL_ID")],
-    }
+    g = {"gold": [os.environ.get("GOLD_CHANNEL_ID")], "single": [os.environ.get("SINGLE_CHANNEL_ID")], "classic": [os.environ.get("CLASSIC_CHANNEL_ID")], "all": [os.environ.get("GOLD_CHANNEL_ID"), os.environ.get("SINGLE_CHANNEL_ID"), os.environ.get("CLASSIC_CHANNEL_ID")]}
     return [x for x in g.get(vip_key,[]) if x]
 
 def verify_usdt(tx_hash, min_amount_usdt):
@@ -347,7 +393,6 @@ def handle_update(upd):
         username = msg["from"].get("username", "")
         has_photo = "photo" in msg
         is_admin = str(chat_id) == str(ADMIN_ID)
-
         if text in ["📋 Plans", "Plans"]:
             user_state[chat_id] = {}
             send_with_bottom_menu(chat_id, WELCOME, vip_keyboard())
@@ -365,11 +410,10 @@ def handle_update(upd):
         if text in ["🆘 Support", "Support"]:
             send(chat_id, HELP_TEXT, [[{"text": "💬 Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}]])
             return
-
         if text.startswith("/gencode") and is_admin:
             parts = text.split()
             if len(parts) < 3:
-                send(chat_id, "Usage:\n`/gencode gold 7`\n`/gencode all 30`\n`/gencode single 3`\n`/gencode classic 7`\n\nvip = gold / single / classic / all\ndays = 3 / 7 / 30")
+                send(chat_id, "Usage:\n`/gencode gold 7`\n`/gencode all 30`")
                 return
             vip_key = parts[1].lower()
             try: days = int(parts[2])
@@ -381,7 +425,7 @@ def handle_update(upd):
             codes = load_codes()
             codes[code] = {"vip": vip_key, "days": days, "plan": f"{VIPS[vip_key]['name']} - {days} Days (CODE)", "used": False, "used_by": None, "created": datetime.datetime.now().isoformat()}
             save_codes(codes)
-            send(chat_id, f"✅ *CODE GENERATED*\n\nCode: `{code}`\nVIP: {VIPS[vip_key]['name']}\nDuration: {days} days\n\nSend this code to your customer. They tap *🎟️ I Have A Code* in the bot and enter it.")
+            send(chat_id, f"✅ *CODE GENERATED*\n\nCode: `{code}`\nVIP: {VIPS[vip_key]['name']}\nDuration: {days} days")
             return
         if text.startswith("/codes") and is_admin:
             codes = load_codes()
@@ -408,14 +452,14 @@ def handle_update(upd):
                 codes = load_codes()
                 info = codes.get(code)
                 if not info:
-                    send(chat_id, "❌ Invalid code. Check and try again, or contact Admin.")
+                    send(chat_id, "❌ Invalid code.")
                     return
                 if info.get("used"):
                     send(chat_id, "❌ This code was already used.")
                     return
                 info["used"] = True; info["used_by"] = chat_id; save_codes(codes)
                 grant_vip(chat_id, info["vip"], info["plan"], info["days"], "CODE")
-                send(ADMIN_ID, f"🎟️ *CODE REDEEMED*\nCode: `{code}`\nUser: @{username} ({chat_id})\nVIP: {info['vip']} - {info['days']} days")
+                send(ADMIN_ID, f"🎟️ *CODE REDEEMED*\nCode: `{code}`\nUser: @{username} ({chat_id})")
                 return
             else:
                 user_state[chat_id] = {"awaiting_code": True}
@@ -436,7 +480,7 @@ def handle_update(upd):
             info["used"] = True; info["used_by"] = chat_id; save_codes(codes)
             user_state[chat_id] = {}
             grant_vip(chat_id, info["vip"], info["plan"], info["days"], "CODE")
-            send(ADMIN_ID, f"🎟️ *CODE REDEEMED*\nCode: `{code}`\nUser: @{username} ({chat_id})\nVIP: {info['vip']} - {info['days']} days")
+            send(ADMIN_ID, f"🎟️ *CODE REDEEMED*\nCode: `{code}`\nUser: @{username} ({chat_id})")
         elif user_state.get(chat_id, {}).get("awaiting_hash"):
             s = user_state.get(chat_id, {})
             if has_photo:
@@ -451,26 +495,26 @@ def handle_update(upd):
                         s["awaiting_hash"] = False
                         auto_approve(chat_id, username)
                     else:
-                        send(chat_id, f"❌ *Not Verified:* {detail}\n\nSend a correct TX Hash again.")
+                        send(chat_id, f"❌ *Not Verified:* {detail}")
                 else:
-                    send(chat_id, "✅ Screenshot received! 📸\n\nNow send your *Transaction Hash (TXID)* - the long text ID from Binance / your wallet.")
+                    send(chat_id, "✅ Screenshot received! 📸\n\nNow send your *Transaction Hash (TXID)*")
                 return
             tx = text.split()[0] if text else ""
             if len(tx) != 64:
-                send(chat_id, "❌ That doesn't look like a TX Hash. It should be 64 characters long.\n\nSend:\n1️⃣ Screenshot first if you haven't\n2️⃣ Then your TXID (64 chars) from Binance")
+                send(chat_id, "❌ That doesn't look like a TX Hash. It should be 64 characters long.")
                 return
             s["usdt_tx"] = tx
             if not s.get("usdt_screenshot"):
-                send(chat_id, "✅ TX Hash received! 🔍\n\nNow send your *Screenshot* of the payment to complete verification.")
+                send(chat_id, "✅ TX Hash received! 🔍\n\nNow send your *Screenshot*")
                 return
-            send(chat_id, "🔍 Both received! Checking blockchain... please wait 5 seconds...")
+            send(chat_id, "🔍 Both received! Checking blockchain...")
             need, _, _ = get_usdt_price(s.get("plan", ""))
             ok, detail = verify_usdt(tx, need)
             if ok:
                 s["awaiting_hash"] = False
                 auto_approve(chat_id, username)
             else:
-                send(chat_id, f"❌ *Not Verified:* {detail}\n\nCheck:\n1. Did you send to the right address?\n2. Is the amount correct? Need {need} USDT\n3. Wait 1 min for confirmation and send the Hash again.")
+                send(chat_id, f"❌ *Not Verified:* {detail}\n\nNeed {need} USDT")
         else:
             s = user_state.get(chat_id, {})
             vip = VIPS.get(s.get("vip", ""), {})
@@ -484,7 +528,6 @@ def handle_update(upd):
         msg_id = cb["message"]["message_id"]
         data = cb["data"]
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
-
         if data == "redeem":
             user_state[chat_id] = {"awaiting_code": True}
             edit(chat_id, msg_id, REDEEM_TEXT, [[{"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
@@ -530,6 +573,12 @@ def handle_update(upd):
             plan = user_state.get(chat_id, {}).get("plan", "")
             if pay_key == "usdt":
                 send_qr(chat_id, f"{usdt_text(plan)}\n\n👇 *Now send BOTH: Screenshot + TXID*", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
+            elif pay_key == "paypal":
+                res = paypal_create_order(chat_id, vip_key, plan_idx)
+                if not res or not res.get("approve_url"):
+                    edit(chat_id, msg_id, f"❌ PayPal is not connected yet. Please contact Admin @daily98admin.\n\nOr use USDT / Card.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
+                else:
+                    edit(chat_id, msg_id, f"🅿️ *PAYPAL - AUTO*\n\nPlan: *{plan}*\nAmount: *${res['usd']:.2f} USD* (€{res['eur']})\n\n👇 *Tap below to pay securely on PayPal:*\nAfter payment, bot will auto-approve you in seconds.\n\nDo NOT close the bot.", [[{"text": f"🅿️ Pay ${res['usd']:.2f} on PayPal", "url": res["approve_url"]}], [{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
             else:
                 edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
         elif data.startswith("back_to_pay_"):
@@ -538,7 +587,6 @@ def handle_update(upd):
             plan_idx = int(parts[4]) if len(parts) > 4 else 0
             s = user_state.get(chat_id, {})
             plan = s.get("plan", "")
-            # FIXED V2: Delete QR photo, send fresh text - no caption edit
             edit_back_to_pay(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:", pay_keyboard(vip_key, plan_idx))
         elif data.startswith("approve_"):
             tid = int(data.split("_")[1])
@@ -591,6 +639,51 @@ app = Flask(__name__)
 @app.route("/")
 def home():
     return "Bot is running!"
+
+@app.route("/paypal-webhook", methods=["POST"])
+def paypal_webhook():
+    try:
+        data = request.get_json(force=True) or {}
+        print("PayPal webhook:", json.dumps(data)[:2000])
+        event = data.get("event_type", "")
+        resource = data.get("resource", {})
+        ref = ""
+        paypal_order_id = resource.get("id", "")
+        if "purchase_units" in resource:
+            for pu in resource["purchase_units"]:
+                ref = pu.get("reference_id", "")
+        pending = load_pending()
+        target = None
+        target_key = None
+        for k, v in pending.items():
+            if k == ref or v.get("paypal_id") == paypal_order_id:
+                target = v
+                target_key = k
+                break
+        if not target:
+            print("PayPal webhook: no matching pending order")
+            return "OK", 200
+        if event in ["CHECKOUT.ORDER.APPROVED", "PAYMENT.CAPTURE.COMPLETED", "CHECKOUT.ORDER.COMPLETED"]:
+            if event == "CHECKOUT.ORDER.APPROVED":
+                token = paypal_get_token()
+                if token and target.get("paypal_id"):
+                    cap = requests.post(f"{PAYPAL_API}/v2/checkout/orders/{target['paypal_id']}/capture", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json={}, timeout=10).json()
+                    print("PayPal capture:", cap)
+                    if cap.get("status") != "COMPLETED":
+                        return "OK", 200
+            chat_id = target["chat_id"]
+            vip_key = target["vip"]
+            plan = target["plan"]
+            days = get_days(plan)
+            grant_vip(chat_id, vip_key, plan, days, "PAYPAL-AUTO")
+            send(ADMIN_ID, f"🤖 *PAYPAL AUTO-APPROVED*\nUser: {chat_id}\nPlan: {plan}\nAmount: ${target.get('usd')} / €{target.get('eur')}\nEvent: {event}")
+            if target_key:
+                del pending[target_key]
+                save_pending(pending)
+        return "OK", 200
+    except Exception as e:
+        print("PayPal webhook error", e)
+        return "OK", 200
 
 if __name__ == "__main__":
     threading.Thread(target=poll, daemon=True).start()
