@@ -9,7 +9,7 @@ REDIS_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN")
 
 PAYPAL_CLIENT_ID = os.environ.get("PAYPAL_CLIENT_ID")
 PAYPAL_SECRET = os.environ.get("PAYPAL_SECRET")
-PAYPAL_MODE = os.environ.get("PAYPAL_MODE", "live")
+PAYPAL_MODE = (os.environ.get("PAYPAL_MODE", "live") or "live").lower().strip()
 PAYPAL_API = "https://api-m.paypal.com" if PAYPAL_MODE == "live" else "https://api-m.sandbox.paypal.com"
 PAYPAL_DESCRIPTOR = "Daily98 Sports Analysis"
 
@@ -146,7 +146,6 @@ PAYMENTS = {
 }
 
 def paypal_get_token_debug():
-    # Returns (token, error_msg) for debugging
     cid = (PAYPAL_CLIENT_ID or "").strip()
     sec = (PAYPAL_SECRET or "").strip()
     if not cid or not sec:
