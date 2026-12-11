@@ -86,8 +86,15 @@ VIPS = {
     "all": {"name": "🔥 BEST VALUE - ALL 3 PLANS", "desc": "Gold + Single + Classic.", "plans": ["1 Week - €69 (Save €36)", "1 Month - €150 (Save €100)"], "bold": "*ALL 3 PLANS*"},
 }
 
+def get_price(plan):
+    m = re.search(r"€(\d+)", plan or "")
+    return int(m.group(1)) if m else 0
+
+def usdt_text(plan):
+    price = get_price(plan)
+    return f"💎 *CRYPTO USDT (TRC20)*\n\n💰 *SEND EXACTLY: {price} USDT*\nPlan: {plan}\n1 EUR = 1 USDT in our bot, no conversion needed.\n\n📷 *Scan QR above* or copy address below:\n`{USDT}`\nNetwork: TRC20 - NOT Binance Pay, send on-chain\n\n*AUTOMATIC:* Send BOTH here:\n1️⃣ Screenshot of payment\n2️⃣ Transaction Hash (TXID)\n\nBot will verify + approve you instantly."
+
 PAYMENTS = {
-    "usdt": f"💎 *CRYPTO USDT (TRC20)*\n\n📷 *Scan QR above* or copy address below:\n`{USDT}`\nNetwork: TRC20 - NOT Binance Pay, send on-chain\n\n*AUTOMATIC:* Send BOTH here:\n1️⃣ Screenshot of payment\n2️⃣ Transaction Hash (TXID)\n\nBot will verify + approve you instantly.",
     "paypal": f"🅿️ *PAYPAL*\nSend to:\n`{PAYPAL}`\nFriends & Family\n\nSend screenshot + Email",
     "skrill": f"💳 *SKRILL*\nSend to:\n`{SKRILL}`\n\nSend screenshot + Email",
     "bank": "🏦 *BANK TRANSFER*\nContact Admin for Bank Details\n\nSend screenshot + Reference",
@@ -113,7 +120,6 @@ def send(chat_id, text, keyboard=None):
     return r
 
 def send_with_bottom_menu(chat_id, text, keyboard=None):
-    # Bottom persistent keyboard like in your screenshot
     bottom = {
         "keyboard": [
             [{"text": "📋 Plans"}, {"text": "📊 Status"}],
@@ -123,8 +129,6 @@ def send_with_bottom_menu(chat_id, text, keyboard=None):
         "resize_keyboard": True,
         "is_persistent": True
     }
-    # If we also have inline buttons, we need to send bottom first, then inline message
-    # Simplest: send text with bottom menu, then if inline needed, send it as second message is handled by caller
     data = {"chat_id": chat_id, "text": text, "parse_mode": "Markdown", "reply_markup": bottom}
     r = api("sendMessage", data)
     if not r.get("ok"):
@@ -173,8 +177,11 @@ def pay_keyboard(vip_key="gold", plan_idx=0):
     if card_url:
         plan = VIPS[vip_key]["plans"][plan_idx]
         kb.append([{"text": f"💳 Pay by Card - {plan} (Visa / Mastercard)", "url": card_url}])
+    # USDT BUTTON WITH PRICE IN BRACKETS - FIXED
+    plan = VIPS[vip_key]["plans"][plan_idx]
+    usdt_price = get_price(plan)
     kb += [
-        [{"text": "💎 Crypto USDT (Auto)", "callback_data": "pay_usdt"}],
+        [{"text": f"💎 Crypto USDT (Auto) - {usdt_price} USDT", "callback_data": "pay_usdt"}],
         [{"text": "🅿️ PayPal", "callback_data": "pay_paypal"}],
         [{"text": "💳 Skrill", "callback_data": "pay_skrill"}],
         [{"text": "🏦 Bank Transfer", "callback_data": "pay_bank"}],
@@ -233,10 +240,6 @@ def get_days(plan):
     if "1 Week" in plan: return 7
     if "1 Month" in plan: return 30
     return 7
-
-def get_price(plan):
-    m = re.search(r"€(\d+)", plan or "")
-    return int(m.group(1)) if m else 0
 
 def get_groups_for_vip(vip_key):
     g = {
@@ -308,7 +311,6 @@ def handle_update(upd):
         has_photo = "photo" in msg
         is_admin = str(chat_id) == str(ADMIN_ID)
 
-        # --- BOTTOM MENU BUTTONS ---
         if text in ["📋 Plans", "Plans"]:
             user_state[chat_id] = {}
             send_with_bottom_menu(chat_id, WELCOME, vip_keyboard())
@@ -488,8 +490,9 @@ def handle_update(upd):
                 user_state[chat_id]["usdt_tx"] = ""
             vip_key = user_state.get(chat_id, {}).get("vip", "gold")
             plan_idx = user_state.get(chat_id, {}).get("plan_idx", 0)
+            plan = user_state.get(chat_id, {}).get("plan", "")
             if pay_key == "usdt":
-                send_qr(chat_id, f"{PAYMENTS[pay_key]}\n\n👇 *Now send BOTH: Screenshot + TXID*", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
+                send_qr(chat_id, f"{usdt_text(plan)}\n\n👇 *Now send BOTH: Screenshot + TXID*", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
             else:
                 edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
         elif data.startswith("back_to_pay_"):
