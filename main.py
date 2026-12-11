@@ -86,13 +86,51 @@ VIPS = {
     "all": {"name": "🔥 BEST VALUE - ALL 3 PLANS", "desc": "Gold + Single + Classic.", "plans": ["1 Week - €69 (Save €36)", "1 Month - €150 (Save €100)"], "bold": "*ALL 3 PLANS*"},
 }
 
+# --- CORRECT EUR -> USDT CONVERSION ---
+# Cache rate for 1 hour so bot is fast
+_rate_cache = {"rate": 1.17, "time": 0}
+
+def get_eur_to_usdt_rate():
+    now = time.time()
+    # Use cached rate if < 1 hour old
+    if now - _rate_cache["time"] < 3600 and _rate_cache["rate"]:
+        return _rate_cache["rate"]
+    try:
+        # CoinGecko: EUR -> USDT price
+        r = requests.get("https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=eur", timeout=5).json()
+        eur_per_usdt = r["tether"]["eur"]  # e.g. 0.85 EUR = 1 USDT
+        rate = 1 / eur_per_usdt if eur_per_usdt else 1.17
+        # Sanity check: rate should be 1.05 - 1.35
+        if 1.05 < rate < 1.35:
+            _rate_cache["rate"] = rate
+            _rate_cache["time"] = now
+            return rate
+    except Exception as e:
+        print("Rate fetch error", e)
+    try:
+        # Fallback: exchangerate.host
+        r = requests.get("https://api.exchangerate.host/convert?from=EUR&to=USD", timeout=5).json()
+        rate = r.get("result", 1.17)
+        if 1.05 < rate < 1.35:
+            _rate_cache["rate"] = rate
+            _rate_cache["time"] = now
+            return rate
+    except Exception as e:
+        print("Fallback rate error", e)
+    return _rate_cache["rate"]
+
 def get_price(plan):
     m = re.search(r"€(\d+)", plan or "")
     return int(m.group(1)) if m else 0
 
+def get_usdt_price(plan):
+    eur = get_price(plan)
+    rate = get_eur_to_usdt_rate()
+    return round(eur * rate), rate, eur
+
 def usdt_text(plan):
-    price = get_price(plan)
-    return f"💎 *CRYPTO USDT (TRC20)*\n\n💰 *SEND EXACTLY: {price} USDT*\nPlan: {plan}\n1 EUR = 1 USDT in our bot, no conversion needed.\n\n📷 *Scan QR above* or copy address below:\n`{USDT}`\nNetwork: TRC20 - NOT Binance Pay, send on-chain\n\n*AUTOMATIC:* Send BOTH here:\n1️⃣ Screenshot of payment\n2️⃣ Transaction Hash (TXID)\n\nBot will verify + approve you instantly."
+    usdt_price, rate, eur = get_usdt_price(plan)
+    return f"💎 *CRYPTO USDT (TRC20)*\n\n💰 *SEND EXACTLY: {usdt_price} USDT*\nPlan: {plan}\nRate: 1 EUR = {rate:.2f} USDT (live rate)\nSo €{eur} = {usdt_price} USDT\n\n📷 *Scan QR above* or copy address below:\n`{USDT}`\nNetwork: TRC20 - NOT Binance Pay, send on-chain\n\n*AUTOMATIC:* Send BOTH here:\n1️⃣ Screenshot of payment\n2️⃣ Transaction Hash (TXID)\n\nBot will verify + approve you instantly."
 
 PAYMENTS = {
     "paypal": f"🅿️ *PAYPAL*\nSend to:\n`{PAYPAL}`\nFriends & Family\n\nSend screenshot + Email",
@@ -177,11 +215,10 @@ def pay_keyboard(vip_key="gold", plan_idx=0):
     if card_url:
         plan = VIPS[vip_key]["plans"][plan_idx]
         kb.append([{"text": f"💳 Pay by Card - {plan} (Visa / Mastercard)", "url": card_url}])
-    # USDT BUTTON WITH PRICE IN BRACKETS - FIXED
     plan = VIPS[vip_key]["plans"][plan_idx]
-    usdt_price = get_price(plan)
+    usdt_price, rate, eur = get_usdt_price(plan)
     kb += [
-        [{"text": f"💎 Crypto USDT (Auto) - {usdt_price} USDT", "callback_data": "pay_usdt"}],
+        [{"text": f"💎 Crypto USDT (Auto) - {usdt_price} USDT (€{eur})", "callback_data": "pay_usdt"}],
         [{"text": "🅿️ PayPal", "callback_data": "pay_paypal"}],
         [{"text": "💳 Skrill", "callback_data": "pay_skrill"}],
         [{"text": "🏦 Bank Transfer", "callback_data": "pay_bank"}],
@@ -250,7 +287,7 @@ def get_groups_for_vip(vip_key):
     }
     return [x for x in g.get(vip_key,[]) if x]
 
-def verify_usdt(tx_hash, min_amount):
+def verify_usdt(tx_hash, min_amount_usdt):
     try:
         url = f"https://apilist.tronscanapi.com/api/transaction-info?hash={tx_hash}"
         r = requests.get(url, timeout=10).json()
@@ -260,10 +297,10 @@ def verify_usdt(tx_hash, min_amount):
         for t in transfers:
             if t.get("to_address") == USDT and t.get("tokenAbbr") == "USDT":
                 amount = int(t.get("amount", 0)) / 1000000
-                if amount >= min_amount - 1:
+                if amount >= min_amount_usdt - 1:
                     return True, f"Verified {amount} USDT"
                 else:
-                    return False, f"Amount too low: got {amount} USDT, need {min_amount}"
+                    return False, f"Amount too low: got {amount} USDT, need {min_amount_usdt} USDT"
         return False, "No USDT sent to our wallet in this TX"
     except Exception as e:
         print("Verify error", e)
@@ -408,7 +445,7 @@ def handle_update(upd):
                 send(ADMIN_ID, f"📸 USDT Screenshot from @{username} ({chat_id}) Plan: {s.get('plan')}")
                 if s.get("usdt_tx"):
                     send(chat_id, "✅ Screenshot received! Checking your TX Hash now...")
-                    need = get_price(s.get("plan", ""))
+                    need, _, _ = get_usdt_price(s.get("plan", ""))
                     ok, detail = verify_usdt(s["usdt_tx"], need)
                     if ok:
                         s["awaiting_hash"] = False
@@ -427,7 +464,7 @@ def handle_update(upd):
                 send(chat_id, "✅ TX Hash received! 🔍\n\nNow send your *Screenshot* of the payment to complete verification.")
                 return
             send(chat_id, "🔍 Both received! Checking blockchain... please wait 5 seconds...")
-            need = get_price(s.get("plan", ""))
+            need, _, _ = get_usdt_price(s.get("plan", ""))
             ok, detail = verify_usdt(tx, need)
             if ok:
                 s["awaiting_hash"] = False
