@@ -96,29 +96,10 @@ VIPS = {
     "all": {"name": "🔥 BEST VALUE - ALL 3 PLANS", "desc": "Gold + Single + Classic.", "plans": ["1 Week - €69 (Save €36)", "1 Month - €150 (Save €100)"], "bold": "*ALL 3 PLANS*"},
 }
 
-_rate_cache = {"rate": 1.17, "time": 0}
+# DAILY98 STANDARD: 1 EUR = 1 USD = 1 USDT - PARITY, NO LIVE CONVERSION
+_rate_cache = {"rate": 1.0, "time": 0}
 def get_eur_to_usdt_rate():
-    now = time.time()
-    if now - _rate_cache["time"] < 3600 and _rate_cache["rate"]:
-        return _rate_cache["rate"]
-    try:
-        r = requests.get("https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=eur", timeout=5).json()
-        eur_per_usdt = r["tether"]["eur"]
-        rate = 1 / eur_per_usdt if eur_per_usdt else 1.17
-        if 1.05 < rate < 1.35:
-            _rate_cache["rate"] = rate
-            _rate_cache["time"] = now
-            return rate
-    except: pass
-    try:
-        r = requests.get("https://api.exchangerate.host/convert?from=EUR&to=USD", timeout=5).json()
-        rate = r.get("result", 1.17)
-        if 1.05 < rate < 1.35:
-            _rate_cache["rate"] = rate
-            _rate_cache["time"] = now
-            return rate
-    except: pass
-    return _rate_cache["rate"]
+    return 1.0
 
 def get_price(plan):
     m = re.search(r"€(\d+)", plan or "")
@@ -126,21 +107,15 @@ def get_price(plan):
 
 def get_usdt_price(plan):
     eur = get_price(plan)
-    rate = get_eur_to_usdt_rate()
-    return round(eur * rate), rate, eur
+    rate = 1.0
+    return eur, rate, eur
 
 def eur_to_usd(eur):
-    try:
-        r = requests.get("https://api.exchangerate.host/convert?from=EUR&to=USD", timeout=5).json()
-        rate = r.get("result", 1.17)
-        if 1.05 < rate < 1.35:
-            return round(eur * rate, 2)
-    except: pass
-    return round(eur * 1.17, 2)
+    return float(eur)
 
 def usdt_text(plan):
     usdt_price, rate, eur = get_usdt_price(plan)
-    return f"💎 *CRYPTO USDT (TRC20)*\n\n💰 *SEND EXACTLY: {usdt_price} USDT*\nPlan: {plan}\nRate: 1 EUR = {rate:.2f} USDT (live rate)\nSo €{eur} = {usdt_price} USDT\n\n📷 *Scan QR above* or copy address below:\n`{USDT}`\nNetwork: TRC20 - NOT Binance Pay, send on-chain\n\n*AUTOMATIC:* Send BOTH here:\n1️⃣ Screenshot of payment\n2️⃣ Transaction Hash (TXID)\n\nBot will verify + approve you instantly."
+    return f"💎 *CRYPTO USDT (TRC20)*\n\n💰 *SEND EXACTLY: {usdt_price} USDT*\nPlan: {plan}\nRate: 1 EUR = 1 USDT (Daily98 Parity - You Save ~17%)\nSo €{eur} = {usdt_price} USDT\n\n📷 *Scan QR above* or copy address below:\n`{USDT}`\nNetwork: TRC20 - NOT Binance Pay, send on-chain\n\n*AUTOMATIC:* Send BOTH here:\n1️⃣ Screenshot of payment\n2️⃣ Transaction Hash (TXID)\n\nBot will verify + approve you instantly."
 
 PAYMENTS = {
     "skrill": f"💳 *SKRILL*\nSend to:\n`{SKRILL}`\n\nSend screenshot + Email",
