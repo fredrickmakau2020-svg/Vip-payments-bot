@@ -26,7 +26,7 @@ ARCHIVES_LINK = "https://t.me/daily98viparchive"
 
 CARD_LINKS = {
     ("gold", 0): "https://premiumpay.pro/o/gold_vip_3_days_ddcf87",
-    ("gold", 1): "https://premiumpay.pro/o/gold_vip_classic_vip_1_week_947dd4",
+    ("gold", 1): "https://premiumpay.pro/o/gold_vip_1_week_546169",
     ("gold", 2): "https://premiumpay.pro/o/gold_vip_1_month_7bec25",
     ("single", 0): "https://premiumpay.pro/o/value_single_vip_1_week_35eur_d0f633",
     ("single", 1): "https://premiumpay.pro/o/value_single_vip_1_month_80eur_2d655b",
@@ -317,14 +317,20 @@ def edit_back_to_pay(chat_id, msg_id, text, keyboard=None):
     return send(chat_id, text, keyboard)
 
 def vip_keyboard():
-    kb = [[{"text": v["name"], "callback_data": f"vip_{k}"}] for k, v in VIPS.items()]
-    kb.append([{"text": "🎟️ I Have A Code - Redeem Access", "callback_data": "redeem"}])
-    kb.append([{"text": "🆘 Contact Support - Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}])
-    kb.append([{"text": "📚 VIP Archives - Past Wins & Proof", "callback_data": "archives"}])
+    kb = [
+        [{"text": VIPS["holiday"]["name"], "callback_data": "vip_holiday", "style": "success"}],
+        [{"text": VIPS["gold"]["name"], "callback_data": "vip_gold", "style": "primary"}],
+        [{"text": VIPS["single"]["name"], "callback_data": "vip_single"}],
+        [{"text": VIPS["classic"]["name"], "callback_data": "vip_classic"}],
+        [{"text": VIPS["all"]["name"], "callback_data": "vip_all", "style": "success"}],
+        [{"text": "🎟️ I Have A Code - Redeem Access", "callback_data": "redeem"}],
+        [{"text": "🆘 Contact Support - Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}],
+        [{"text": "📚 VIP Archives - Past Wins & Proof", "callback_data": "archives"}],
+    ]
     return kb
 
 def plans_keyboard(vip_key):
-    kb = [[{"text": p, "callback_data": f"plan_{vip_key}_{i}"}] for i, p in enumerate(VIPS[vip_key]["plans"])]
+    kb = [[{"text": p, "callback_data": f"plan_{vip_key}_{i}", "style": "primary"}] for i, p in enumerate(VIPS[vip_key]["plans"])]
     kb.append([{"text": "⬅️ Back", "callback_data": "back_vips"}])
     return kb
 
@@ -333,13 +339,13 @@ def pay_keyboard(vip_key="gold", plan_idx=0):
     card_url = CARD_LINKS.get((vip_key, plan_idx))
     if card_url:
         plan = VIPS[vip_key]["plans"][plan_idx]
-        kb.append([{"text": f"💳 Pay by Card - {plan} (Visa / Mastercard)", "url": card_url}])
+        kb.append([{"text": f"💳 Pay by Card - {plan} (Visa / Mastercard)", "url": card_url, "style": "success"}])
     plan = VIPS[vip_key]["plans"][plan_idx]
     usdt_price, rate, eur = get_usdt_price(plan)
     usd = eur_to_usd(eur)
     kb += [
-        [{"text": f"💎 Crypto USDT (Auto) - {usdt_price} USDT (€{eur})", "callback_data": "pay_usdt"}],
-        [{"text": f"🅿️ PayPal (Auto) - ${usd:.2f} (€{eur})", "callback_data": "pay_paypal"}],
+        [{"text": f"💎 Crypto USDT (Auto) - {usdt_price} USDT (€{eur})", "callback_data": "pay_usdt", "style": "success"}],
+        [{"text": f"🅿️ PayPal (Auto) - ${usd:.2f} (€{eur})", "callback_data": "pay_paypal", "style": "primary"}],
         [{"text": "💳 Skrill", "callback_data": "pay_skrill"}],
         [{"text": "🏦 Bank Transfer", "callback_data": "pay_bank"}],
         [{"text": "📱 Mobile Money", "callback_data": "pay_mobile"}],
@@ -349,7 +355,7 @@ def pay_keyboard(vip_key="gold", plan_idx=0):
     return kb
 
 def approve_keyboard(user_id):
-    return [[{"text": "✅ Approve", "callback_data": f"approve_{user_id}"}, {"text": "❌ Decline", "callback_data": f"decline_{user_id}"}]]
+    return [[{"text": "✅ Approve", "callback_data": f"approve_{user_id}", "style": "success"}, {"text": "❌ Decline", "callback_data": f"decline_{user_id}", "style": "danger"}]]
 
 def load_subs():
     try:
@@ -655,7 +661,7 @@ def handle_update(upd):
                     err = res.get("error", "Unknown") if isinstance(res, dict) else "Unknown"
                     edit(chat_id, msg_id, f"❌ PayPal invoice failed.\n\nDebug: {err}\n\nContact Admin @daily98admin.\n\nOr use USDT / Card.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
                 else:
-                    edit(chat_id, msg_id, f"🅿️ *PAYPAL - AUTO (Guest Card Available)*\n\nPlan: *{plan}*\nAmount: *${res['usd']:.2f} USD* (€{res['eur']})\n\n👇 *Tap below to pay:*\nOn PayPal page, choose *Pay with Debit or Credit Card* — NO PayPal account needed.\n\nAfter payment, bot will auto-approve you in seconds.\n\nDo NOT close the bot.", [[{"text": f"🅿️ Pay ${res['usd']:.2f} on PayPal - Card or PayPal", "url": res["approve_url"]}], [{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
+                    edit(chat_id, msg_id, f"🅿️ *PAYPAL - AUTO (Guest Card Available)*\n\nPlan: *{plan}*\nAmount: *${res['usd']:.2f} USD* (€{res['eur']})\n\n👇 *Tap below to pay:*\nOn PayPal page, choose *Pay with Debit or Credit Card* — NO PayPal account needed.\n\nAfter payment, bot will auto-approve you in seconds.\n\nDo NOT close the bot.", [[{"text": f"🅿️ Pay ${res['usd']:.2f} on PayPal - Card or PayPal", "url": res["approve_url"], "style": "primary"}], [{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
             else:
                 edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
         elif data.startswith("back_to_pay_"):
