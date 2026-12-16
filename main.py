@@ -281,14 +281,17 @@ def send(chat_id, text, keyboard=None):
     return r
 
 def send_with_bottom_menu(chat_id, text, keyboard=None):
+    # FIXED: No more "Choose below:" second message.
+    # Buttons go straight on the main message.
+    # Bottom menu is persistent, it stays once set.
+    if keyboard:
+        return send(chat_id, text, keyboard)
     bottom = {"keyboard": [[{"text": "📋 Plans"}, {"text": "📊 Status"}], [{"text": "🎟️ Redeem Code"}, {"text": "📚 Archives"}], [{"text": "🆘 Support"}]], "resize_keyboard": True, "is_persistent": True}
     data = {"chat_id": chat_id, "text": text, "parse_mode": "Markdown", "reply_markup": bottom}
     r = api("sendMessage", data)
     if not r.get("ok"):
         data.pop("parse_mode", None)
         r = api("sendMessage", data)
-    if keyboard:
-        send(chat_id, "👇 Choose below:", keyboard)
     return r
 
 def send_qr(chat_id, text, keyboard=None):
