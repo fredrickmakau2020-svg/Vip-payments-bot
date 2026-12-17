@@ -172,7 +172,7 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
         }],
         "application_context": {
             "brand_name": "Daily98 VIP",
-            "landing_page": "GUEST_CHECKOUT",
+            "landing_page": "BILLING",
             "user_action": "PAY_NOW",
             "shipping_preference": "NO_SHIPPING",
             "return_url": "https://t.me/daily98admin",
