@@ -160,7 +160,8 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     pending = load_pending()
     pending[invoice_number] = {"chat_id": chat_id, "vip": vip_key, "plan": plan, "eur": eur, "usd": usd, "created": datetime.datetime.now().isoformat(), "type": "invoice"}
     save_pending(pending)
-    recipient_email = payer_email or f"customer-{chat_id}@daily98.vip"
+    # FIX 1: Use REAL invoicer email as recipient fallback, NOT fake domain
+    recipient_email = payer_email or PAYPAL_EMAIL
     payload = {
         "detail": {
             "invoice_number": invoice_number,
@@ -168,7 +169,9 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
             "invoice_date": datetime.datetime.now().strftime("%Y-%m-%d"),
             "currency_code": "USD",
             "note": f"{PAYPAL_DESCRIPTOR} - {plan}",
-            "memo": f"Daily98 VIP - {plan} - Ref {invoice_number}"
+            "memo": f"Daily98 VIP - {plan} - Ref {invoice_number}",
+            # FIX 2: Due immediately, not scheduled
+            "payment_term": {"term_type": "DUE_ON_RECEIPT"}
         },
         "invoicer": {"email_address": PAYPAL_EMAIL},
         "primary_recipients": [{"billing_info": {"name": {"given_name": "Daily98", "surname": "Customer"}, "email_address": recipient_email}}],
@@ -185,38 +188,35 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
         j = r.json()
     except:
         j = {}
-    paypal_invoice_id = None
-    if isinstance(j, dict):
-        paypal_invoice_id = j.get("id")
-        if not paypal_invoice_id:
+    paypal_invoice_id = j.get("id") if isinstance(j, dict) else None
+    if not paypal_invoice_id:
+        # Fallback: try to get ID from links
+        if isinstance(j, dict):
             for link in j.get("links", []):
                 if link.get("rel") == "self":
                     paypal_invoice_id = link.get("href", "").split("/")[-1].split("?")[0]
                     break
-        if not paypal_invoice_id and j.get("rel") == "self":
-            paypal_invoice_id = j.get("href", "").split("/")[-1].split("?")[0]
     if not paypal_invoice_id:
         print("PayPal invoice create fail:", j, "status:", r.status_code)
         return {"error": str(j)[:500]}
     pending[invoice_number]["paypal_id"] = paypal_invoice_id
     save_pending(pending)
-    r2 = requests.post(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}/send", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json={}, timeout=15)
+    # FIX 3: Explicitly send to recipient NOW, not scheduled
+    r2 = requests.post(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}/send", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json={"send_to_invoicer": False, "send_to_recipient": True}, timeout=15)
     print("PayPal invoice send:", r2.status_code, r2.text[:500])
+    # FIX 4: Correct payer link - use PayPal's own payer-view link
     approve_url = None
     try:
         r3 = requests.get(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}", headers={"Authorization": f"Bearer {token}"}, timeout=10).json()
         if isinstance(r3, dict):
             for link in r3.get("links", []):
-                href = link.get("href", "")
-                if "invoice/p/" in href or link.get("rel") in ["payer-view", "approve", "payment"]:
-                    approve_url = href
+                if link.get("rel") == "payer-view":
+                    approve_url = link.get("href")
                     break
     except Exception as e:
         print("PayPal get invoice error:", e)
     if not approve_url:
         approve_url = f"https://www.paypal.com/invoice/p/#{paypal_invoice_id}"
-    if approve_url:
-        approve_url = approve_url.replace("/invoice/p/#/", "/invoice/p/#")
     return {"approve_url": approve_url, "paypal_id": paypal_invoice_id, "usd": usd, "eur": eur, "order_id": invoice_number}
 
 def load_pending():
@@ -256,9 +256,6 @@ def send(chat_id, text, keyboard=None):
     return r
 
 def send_with_bottom_menu(chat_id, text, keyboard=None):
-    # FIXED: No more "Choose below:" second message.
-    # Buttons go straight on the main message.
-    # Bottom menu is persistent, it stays once set.
     if keyboard:
         return send(chat_id, text, keyboard)
     bottom = {"keyboard": [[{"text": "📋 Plans"}, {"text": "📊 Status"}], [{"text": "🎟️ Redeem Code"}, {"text": "📚 Archives"}], [{"text": "🆘 Support"}]], "resize_keyboard": True, "is_persistent": True}
