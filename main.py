@@ -148,6 +148,7 @@ def paypal_get_token():
     tok, _ = paypal_get_token_debug()
     return tok
 
+# PayPal CHECKOUT ORDERS - NO MORE INVOICES, NO MORE SCHEDULED
 def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     token, err = paypal_get_token_debug()
     if not token:
@@ -156,89 +157,47 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     plan = VIPS[vip_key]["plans"][plan_idx]
     eur = get_price(plan)
     usd = eur_to_usd(eur)
-    invoice_number = f"D98-{chat_id}-{int(time.time())}"
+    order_ref = f"D98-{chat_id}-{int(time.time())}"
     pending = load_pending()
-    pending[invoice_number] = {"chat_id": chat_id, "vip": vip_key, "plan": plan, "eur": eur, "usd": usd, "created": datetime.datetime.now().isoformat(), "type": "invoice"}
+    pending[order_ref] = {"chat_id": chat_id, "vip": vip_key, "plan": plan, "eur": eur, "usd": usd, "created": datetime.datetime.now().isoformat(), "type": "order"}
     save_pending(pending)
-    # *** FIXED: Recipient MUST be DIFFERENT from invoicer ***
-    # NEVER use PAYPAL_EMAIL here or PayPal marks it Scheduled / self-invoice / no Pay button
-    # Use payer email if given, else unique fake customer email (old working version)
-    recipient_email = payer_email or f"customer-{chat_id}@daily98.vip"
-    if recipient_email.lower() == PAYPAL_EMAIL.lower():
-        recipient_email = f"customer-{chat_id}@daily98.vip"
     payload = {
-        "detail": {
-            "invoice_number": invoice_number,
-            "reference": invoice_number,
-            "invoice_date": datetime.datetime.now().strftime("%Y-%m-%d"),
-            "currency_code": "USD",
-            "note": f"{PAYPAL_DESCRIPTOR} - {plan}",
-            "memo": f"Daily98 VIP - {plan} - Ref {invoice_number}",
-            "payment_term": {"term_type": "DUE_ON_RECEIPT"}
-        },
-        "invoicer": {"email_address": PAYPAL_EMAIL},
-        "primary_recipients": [{"billing_info": {"name": {"given_name": "Daily98", "surname": "Customer"}, "email_address": recipient_email}}],
-        "items": [{
-            "name": f"{PAYPAL_DESCRIPTOR} - {plan}",
-            "description": f"Daily98 VIP - {plan}",
-            "quantity": "1",
-            "unit_amount": {"currency_code": "USD", "value": f"{usd:.2f}"}
+        "intent": "CAPTURE",
+        "purchase_units": [{
+            "reference_id": order_ref,
+            "description": f"{PAYPAL_DESCRIPTOR} - {plan}",
+            "custom_id": order_ref,
+            "invoice_id": order_ref,
+            "amount": {"currency_code": "USD", "value": f"{usd:.2f}"}
         }],
-        "configuration": {"partial_payment": {"allow_partial_payment": False}, "allow_tip": False, "tax_calculated_after_discount": False, "is_amount_payable": True}
+        "application_context": {
+            "brand_name": "Daily98 VIP",
+            "landing_page": "GUEST_CHECKOUT",
+            "user_action": "PAY_NOW",
+            "shipping_preference": "NO_SHIPPING",
+            "return_url": "https://t.me/daily98admin",
+            "cancel_url": "https://t.me/daily98admin"
+        }
     }
-    r = requests.post(f"{PAYPAL_API}/v2/invoicing/invoices", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json=payload, timeout=15)
+    r = requests.post(f"{PAYPAL_API}/v2/checkout/orders", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json=payload, timeout=15)
     try:
         j = r.json()
     except:
         j = {}
-    print("PayPal create raw:", str(j)[:800], "status:", r.status_code)
-    paypal_invoice_id = None
-    def _id_from_href(href):
-        try:
-            return href.split("/invoices/")[-1].split("?")[0].split("/")[0]
-        except:
-            return None
-    if isinstance(j, dict):
-        if j.get("id") and str(j.get("id")).startswith("INV"):
-            paypal_invoice_id = j.get("id")
-        elif j.get("href") and "/invoices/" in j.get("href", ""):
-            paypal_invoice_id = _id_from_href(j.get("href"))
-        elif j.get("links"):
-            for link in j.get("links", []):
-                href = link.get("href", "")
-                if "/invoices/" in href:
-                    paypal_invoice_id = _id_from_href(href)
-                    break
-    if not paypal_invoice_id:
-        print("PayPal invoice create fail:", j, "status:", r.status_code)
+    print("PayPal order create:", r.status_code, str(j)[:1000])
+    if r.status_code not in (200, 201) or not isinstance(j, dict) or not j.get("id"):
         return {"error": str(j)[:500]}
-    pending[invoice_number]["paypal_id"] = paypal_invoice_id
-    save_pending(pending)
-    # Send NOW + verify status, retry once if still SCHEDULED/DRAFT
-    for attempt in range(2):
-        r2 = requests.post(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}/send", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json={"send_to_invoicer": False, "send_to_recipient": True}, timeout=15)
-        print(f"PayPal invoice send attempt {attempt+1}:", r2.status_code, r2.text[:500])
-        try:
-            chk = requests.get(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}", headers={"Authorization": f"Bearer {token}"}, timeout=10).json()
-            print("PayPal invoice status after send:", chk.get("status") if isinstance(chk, dict) else chk)
-            if isinstance(chk, dict) and chk.get("status") in ("SENT", "UNPAID", "PAID"):
-                break
-        except Exception as e:
-            print("PayPal status check error:", e)
-            break
+    order_id = j.get("id")
     approve_url = None
-    try:
-        r3 = requests.get(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}", headers={"Authorization": f"Bearer {token}"}, timeout=10).json()
-        if isinstance(r3, dict):
-            for link in r3.get("links", []):
-                if link.get("rel") == "payer-view":
-                    approve_url = link.get("href")
-                    break
-    except Exception as e:
-        print("PayPal get invoice error:", e)
+    for link in j.get("links", []):
+        if link.get("rel") == "approve":
+            approve_url = link.get("href")
+            break
     if not approve_url:
-        approve_url = f"https://www.paypal.com/invoice/p/#{paypal_invoice_id}"
-    return {"approve_url": approve_url, "paypal_id": paypal_invoice_id, "usd": usd, "eur": eur, "order_id": invoice_number}
+        return {"error": "No approve link from PayPal: " + str(j)[:500]}
+    pending[order_ref]["paypal_id"] = order_id
+    save_pending(pending)
+    return {"approve_url": approve_url, "paypal_id": order_id, "usd": usd, "eur": eur, "order_id": order_ref}
 
 def load_pending():
     try:
@@ -727,24 +686,6 @@ def paypal_webhook():
         event = data.get("event_type", "")
         resource = data.get("resource", {})
         pending = load_pending()
-        if event in ["INVOICING.INVOICE.PAID", "INVOICING.INVOICE.PAID_FOR_PARTIAL_PAYMENT"]:
-            inv = resource.get("detail", {})
-            invoice_number = inv.get("invoice_number") or resource.get("invoice_number") or ""
-            paypal_invoice_id = resource.get("id") or inv.get("invoice_id") or ""
-            target = None
-            target_key = None
-            for k, v in pending.items():
-                if k == invoice_number or v.get("paypal_id") == paypal_invoice_id:
-                    target = v; target_key = k; break
-            if target:
-                chat_id = target["chat_id"]; vip_key = target["vip"]; plan = target["plan"]; days = get_days(plan)
-                grant_vip(chat_id, vip_key, plan, days, "PAYPAL-INVOICE-AUTO")
-                send(ADMIN_ID, f"🤖 *PAYPAL AUTO-APPROVED (Invoice/Guest)*\nUser: {chat_id}\nPlan: {plan}\nAmount: ${target.get('usd')} / €{target.get('eur')}\nInvoice: {invoice_number}\nEvent: {event}")
-                if target_key:
-                    del pending[target_key]; save_pending(pending)
-            else:
-                print("PayPal webhook: no matching invoice", invoice_number, paypal_invoice_id)
-            return "OK", 200
         if event in ["CHECKOUT.ORDER.APPROVED", "PAYMENT.CAPTURE.COMPLETED", "CHECKOUT.ORDER.COMPLETED"]:
             ref = ""
             paypal_order_id = resource.get("id", "")
