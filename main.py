@@ -160,7 +160,12 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     pending = load_pending()
     pending[invoice_number] = {"chat_id": chat_id, "vip": vip_key, "plan": plan, "eur": eur, "usd": usd, "created": datetime.datetime.now().isoformat(), "type": "invoice"}
     save_pending(pending)
-    recipient_email = payer_email or PAYPAL_EMAIL
+    # *** FIXED: Recipient MUST be DIFFERENT from invoicer ***
+    # NEVER use PAYPAL_EMAIL here or PayPal marks it Scheduled / self-invoice / no Pay button
+    # Use payer email if given, else unique fake customer email (old working version)
+    recipient_email = payer_email or f"customer-{chat_id}@daily98.vip"
+    if recipient_email.lower() == PAYPAL_EMAIL.lower():
+        recipient_email = f"customer-{chat_id}@daily98.vip"
     payload = {
         "detail": {
             "invoice_number": invoice_number,
@@ -209,8 +214,18 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
         return {"error": str(j)[:500]}
     pending[invoice_number]["paypal_id"] = paypal_invoice_id
     save_pending(pending)
-    r2 = requests.post(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}/send", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json={"send_to_invoicer": False, "send_to_recipient": True}, timeout=15)
-    print("PayPal invoice send:", r2.status_code, r2.text[:500])
+    # Send NOW + verify status, retry once if still SCHEDULED/DRAFT
+    for attempt in range(2):
+        r2 = requests.post(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}/send", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json={"send_to_invoicer": False, "send_to_recipient": True}, timeout=15)
+        print(f"PayPal invoice send attempt {attempt+1}:", r2.status_code, r2.text[:500])
+        try:
+            chk = requests.get(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}", headers={"Authorization": f"Bearer {token}"}, timeout=10).json()
+            print("PayPal invoice status after send:", chk.get("status") if isinstance(chk, dict) else chk)
+            if isinstance(chk, dict) and chk.get("status") in ("SENT", "UNPAID", "PAID"):
+                break
+        except Exception as e:
+            print("PayPal status check error:", e)
+            break
     approve_url = None
     try:
         r3 = requests.get(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}", headers={"Authorization": f"Bearer {token}"}, timeout=10).json()
