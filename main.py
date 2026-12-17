@@ -160,7 +160,6 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     pending = load_pending()
     pending[invoice_number] = {"chat_id": chat_id, "vip": vip_key, "plan": plan, "eur": eur, "usd": usd, "created": datetime.datetime.now().isoformat(), "type": "invoice"}
     save_pending(pending)
-    # FIX 1: Use REAL invoicer email as recipient fallback, NOT fake domain
     recipient_email = payer_email or PAYPAL_EMAIL
     payload = {
         "detail": {
@@ -170,7 +169,6 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
             "currency_code": "USD",
             "note": f"{PAYPAL_DESCRIPTOR} - {plan}",
             "memo": f"Daily98 VIP - {plan} - Ref {invoice_number}",
-            # FIX 2: Due immediately, not scheduled
             "payment_term": {"term_type": "DUE_ON_RECEIPT"}
         },
         "invoicer": {"email_address": PAYPAL_EMAIL},
@@ -188,23 +186,31 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
         j = r.json()
     except:
         j = {}
-    paypal_invoice_id = j.get("id") if isinstance(j, dict) else None
-    if not paypal_invoice_id:
-        # Fallback: try to get ID from links
-        if isinstance(j, dict):
+    print("PayPal create raw:", str(j)[:800], "status:", r.status_code)
+    paypal_invoice_id = None
+    def _id_from_href(href):
+        try:
+            return href.split("/invoices/")[-1].split("?")[0].split("/")[0]
+        except:
+            return None
+    if isinstance(j, dict):
+        if j.get("id") and str(j.get("id")).startswith("INV"):
+            paypal_invoice_id = j.get("id")
+        elif j.get("href") and "/invoices/" in j.get("href", ""):
+            paypal_invoice_id = _id_from_href(j.get("href"))
+        elif j.get("links"):
             for link in j.get("links", []):
-                if link.get("rel") == "self":
-                    paypal_invoice_id = link.get("href", "").split("/")[-1].split("?")[0]
+                href = link.get("href", "")
+                if "/invoices/" in href:
+                    paypal_invoice_id = _id_from_href(href)
                     break
     if not paypal_invoice_id:
         print("PayPal invoice create fail:", j, "status:", r.status_code)
         return {"error": str(j)[:500]}
     pending[invoice_number]["paypal_id"] = paypal_invoice_id
     save_pending(pending)
-    # FIX 3: Explicitly send to recipient NOW, not scheduled
     r2 = requests.post(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}/send", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json={"send_to_invoicer": False, "send_to_recipient": True}, timeout=15)
     print("PayPal invoice send:", r2.status_code, r2.text[:500])
-    # FIX 4: Correct payer link - use PayPal's own payer-view link
     approve_url = None
     try:
         r3 = requests.get(f"{PAYPAL_API}/v2/invoicing/invoices/{paypal_invoice_id}", headers={"Authorization": f"Bearer {token}"}, timeout=10).json()
