@@ -34,15 +34,12 @@ CARD_LINKS = {
     ("classic", 1): "https://premiumpay.pro/o/classic_vip_1_month_3b16be",
     ("all", 0): "https://premiumpay.pro/o/all_vip_1_week_3a1055",
     ("all", 1): "https://premiumpay.pro/o/all_vip_1_month_e029ef",
-    ("holiday", 0): "https://premiumpay.pro/o/1_week_holiday_offer_49eur_all_vip_c8bfeb",
-    ("holiday", 1): "https://premiumpay.pro/o/holiday_offer_99eur_1262b7",
 }
 
 WELCOME = """👑 *WELCOME TO DAILY98 VIP* 👑
 
 The home of Banker Tickets & High-Value Singles.
 
-🎄 *HOLIDAY ALL ACCESS* - ALL 3 VIPs - €49 / €99 - Till Jan 1 Only!
 🥇 *GOLD VIP* - 2-5 Odds Daily
 🥈 *VALUE SINGLE VIP* - 1 Match A Day
 🥉 *CLASSIC VIP* - NBA, MLB & NHL
@@ -89,7 +86,6 @@ Example: `D98-8K2P9X`
 👇 Type / Send your code:"""
 
 VIPS = {
-    "holiday": {"name": "🎄 HOLIDAY ALL ACCESS - ALL 3 VIPs", "desc": "Gold + Single + Classic. Holiday Price Till Jan 1.", "plans": ["1 Week - €49 (Normal €69)", "1 Month - €99 (Normal €150)"], "bold": "*HOLIDAY ALL ACCESS*"},
     "gold": {"name": "🥇 GOLD VIP - BANKER TICKET", "desc": "2-5 Odds Daily.", "plans": ["3 Days - €20", "1 Week - €40", "1 Month - €100"], "bold": "*GOLD VIP*"},
     "single": {"name": "🥈 VALUE SINGLE VIP", "desc": "1 Match A Day.", "plans": ["1 Week - €35", "1 Month - €80"], "bold": "*VALUE SINGLE VIP*"},
     "classic": {"name": "🥉 CLASSIC VIP - USA SPORTS", "desc": "NBA, MLB & NHL - 2+ Odds Daily.", "plans": ["1 Week - €30", "1 Month - €70"], "bold": "*CLASSIC VIP*"},
@@ -273,7 +269,6 @@ def edit_back_to_pay(chat_id, msg_id, text, keyboard=None):
 
 def vip_keyboard():
     kb = [
-        [{"text": VIPS["holiday"]["name"], "callback_data": "vip_holiday", "style": "success"}],
         [{"text": VIPS["gold"]["name"], "callback_data": "vip_gold", "style": "primary"}],
         [{"text": VIPS["single"]["name"], "callback_data": "vip_single"}],
         [{"text": VIPS["classic"]["name"], "callback_data": "vip_classic"}],
@@ -360,7 +355,7 @@ def get_days(plan):
     return 7
 
 def get_groups_for_vip(vip_key):
-    g = {"gold": [os.environ.get("GOLD_CHANNEL_ID")], "single": [os.environ.get("SINGLE_CHANNEL_ID")], "classic": [os.environ.get("CLASSIC_CHANNEL_ID")], "all": [os.environ.get("GOLD_CHANNEL_ID"), os.environ.get("SINGLE_CHANNEL_ID"), os.environ.get("CLASSIC_CHANNEL_ID")], "holiday": [os.environ.get("GOLD_CHANNEL_ID"), os.environ.get("SINGLE_CHANNEL_ID"), os.environ.get("CLASSIC_CHANNEL_ID")]}
+    g = {"gold": [os.environ.get("GOLD_CHANNEL_ID")], "single": [os.environ.get("SINGLE_CHANNEL_ID")], "classic": [os.environ.get("CLASSIC_CHANNEL_ID")], "all": [os.environ.get("GOLD_CHANNEL_ID"), os.environ.get("SINGLE_CHANNEL_ID"), os.environ.get("CLASSIC_CHANNEL_ID")]}
     return [x for x in g.get(vip_key,[]) if x]
 
 def verify_usdt(tx_hash, min_amount_usdt):
@@ -456,7 +451,7 @@ def handle_update(upd):
             try: days = int(parts[2])
             except: days = 7
             if vip_key not in VIPS:
-                send(chat_id, "❌ VIP must be: gold / single / classic / all / holiday")
+                send(chat_id, "❌ VIP must be: gold / single / classic / all")
                 return
             code = gen_code()
             codes = load_codes()
