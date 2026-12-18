@@ -145,7 +145,7 @@ def paypal_get_token():
     return tok
 
 # PayPal CHECKOUT ORDERS - NO MORE INVOICES, NO MORE SCHEDULED
-def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
+def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None, username=""):
     token, err = paypal_get_token_debug()
     if not token:
         print("PayPal token fail:", err)
@@ -155,7 +155,7 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None):
     usd = eur_to_usd(eur)
     order_ref = f"D98-{chat_id}-{int(time.time())}"
     pending = load_pending()
-    pending[order_ref] = {"chat_id": chat_id, "vip": vip_key, "plan": plan, "eur": eur, "usd": usd, "created": datetime.datetime.now().isoformat(), "type": "order"}
+    pending[order_ref] = {"chat_id": chat_id, "vip": vip_key, "plan": plan, "eur": eur, "usd": usd, "created": datetime.datetime.now().isoformat(), "type": "order", "username": username}
     save_pending(pending)
     payload = {
         "intent": "CAPTURE",
@@ -358,6 +358,12 @@ def get_groups_for_vip(vip_key):
     g = {"gold": [os.environ.get("GOLD_CHANNEL_ID")], "single": [os.environ.get("SINGLE_CHANNEL_ID")], "classic": [os.environ.get("CLASSIC_CHANNEL_ID")], "all": [os.environ.get("GOLD_CHANNEL_ID"), os.environ.get("SINGLE_CHANNEL_ID"), os.environ.get("CLASSIC_CHANNEL_ID")]}
     return [x for x in g.get(vip_key,[]) if x]
 
+def format_client(info, chat_id):
+    username = info.get("username") if isinstance(info, dict) else None
+    if username:
+        return f"@{username} (`{chat_id}`)"
+    return f"`{chat_id}`"
+
 def verify_usdt(tx_hash, min_amount_usdt):
     try:
         url = f"https://apilist.tronscanapi.com/api/transaction-info?hash={tx_hash}"
@@ -377,10 +383,12 @@ def verify_usdt(tx_hash, min_amount_usdt):
         print("Verify error", e)
         return False, "Could not check blockchain, try again"
 
-def grant_vip(chat_id, vip_key, plan, days, source="CODE"):
+def grant_vip(chat_id, vip_key, plan, days, source="CODE", username=""):
     expiry = datetime.datetime.now() + datetime.timedelta(days=days)
     subs = load_subs()
-    subs[str(chat_id)] = {"vip": vip_key, "plan": plan, "expiry": expiry.isoformat(), "reminded": False, "groups": get_groups_for_vip(vip_key)}
+    existing_username = subs.get(str(chat_id), {}).get("username", "")
+    final_username = username or existing_username or user_state.get(chat_id, {}).get("username", "")
+    subs[str(chat_id)] = {"vip": vip_key, "plan": plan, "expiry": expiry.isoformat(), "reminded": False, "notified_30min": False, "username": final_username, "groups": get_groups_for_vip(vip_key)}
     save_subs(subs)
     links_text = ""
     for gid in get_groups_for_vip(vip_key):
@@ -390,12 +398,19 @@ def grant_vip(chat_id, vip_key, plan, days, source="CODE"):
     send(chat_id, f"✅ *Payment Approved!* Welcome 👑\n\nPlan: *{plan}*\nExpires: *{expiry.strftime('%d %b %Y')}* ({days} days)\n\n👉 *JOIN VIP CHANNEL HERE:*\n{links_text}\n\nYou'll get a reminder 1 day before expiry.")
     return expiry
 
+def notify_code_redeemed(code, chat_id, username, info, expiry):
+    vip_name = VIPS.get(info.get("vip", ""), {}).get("name", info.get("vip", "VIP"))
+    now_str = datetime.datetime.now().strftime('%d %b %Y - %H:%M')
+    exp_str = expiry.strftime('%d %b %Y - %H:%M')
+    user_str = f"@{username} (`{chat_id}`)" if username else f"`{chat_id}`"
+    send(ADMIN_ID, f"🎟️ *CODE REDEEMED*\n\n📅 Date: {now_str}\n👤 Client: {user_str}\n🎫 VIP: {vip_name}\n⏳ Duration: {info.get('days')} Days\n📋 Plan: {info.get('plan')}\n🔑 Code: `{code}`\n📅 Expires: {exp_str}")
+
 def auto_approve(chat_id, username=""):
     s = user_state.get(chat_id, {})
     vip_key = s.get("vip", "gold")
     plan = s.get("plan", "")
     days = get_days(plan)
-    grant_vip(chat_id, vip_key, plan, days, "USDT")
+    grant_vip(chat_id, vip_key, plan, days, "USDT", username=username or s.get("username", ""))
     send(ADMIN_ID, f"🤖 *AUTO-APPROVED USDT*\nUser: @{username} ({chat_id})\nPlan: {plan}\nTX: {s.get('usdt_tx','')}\nScreenshot was sent")
 
 def show_status(chat_id):
@@ -416,17 +431,21 @@ def handle_update(upd):
         chat_id = msg["chat"]["id"]
         text = (msg.get("text", "") or "").strip()
         username = msg["from"].get("username", "")
+        if chat_id not in user_state:
+            user_state[chat_id] = {}
+        if username:
+            user_state[chat_id]["username"] = username
         has_photo = "photo" in msg
         is_admin = str(chat_id) == str(ADMIN_ID)
         if text in ["📋 Plans", "Plans"]:
-            user_state[chat_id] = {}
+            user_state[chat_id] = {"username": username} if username else {}
             send_with_bottom_menu(chat_id, WELCOME, vip_keyboard())
             return
         if text in ["📊 Status", "Status"]:
             show_status(chat_id)
             return
         if text in ["🎟️ Redeem Code", "Redeem Code"]:
-            user_state[chat_id] = {"awaiting_code": True}
+            user_state[chat_id] = {"awaiting_code": True, "username": username}
             send(chat_id, REDEEM_TEXT, [[{"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
             return
         if text in ["📚 Archives", "Archives"]:
@@ -471,7 +490,7 @@ def handle_update(upd):
             send(chat_id, txt)
             return
         if text == "/start":
-            user_state[chat_id] = {}
+            user_state[chat_id] = {"username": username} if username else {}
             send_with_bottom_menu(chat_id, WELCOME, vip_keyboard())
         elif text == "/help":
             send(chat_id, HELP_TEXT, [[{"text": "💬 Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}, {"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
@@ -490,11 +509,11 @@ def handle_update(upd):
                     send(chat_id, "❌ This code was already used.")
                     return
                 info["used"] = True; info["used_by"] = chat_id; save_codes(codes)
-                grant_vip(chat_id, info["vip"], info["plan"], info["days"], "CODE")
-                send(ADMIN_ID, f"🎟️ *CODE REDEEMED*\nCode: `{code}`\nUser: @{username} ({chat_id})")
+                expiry = grant_vip(chat_id, info["vip"], info["plan"], info["days"], "CODE", username=username)
+                notify_code_redeemed(code, chat_id, username, info, expiry)
                 return
             else:
-                user_state[chat_id] = {"awaiting_code": True}
+                user_state[chat_id] = {"awaiting_code": True, "username": username}
                 send(chat_id, REDEEM_TEXT, [[{"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
         elif text.startswith("/"):
             pass
@@ -507,12 +526,12 @@ def handle_update(upd):
                 return
             if info.get("used"):
                 send(chat_id, "❌ This code was already used.")
-                user_state[chat_id] = {}
+                user_state[chat_id] = {"username": username}
                 return
             info["used"] = True; info["used_by"] = chat_id; save_codes(codes)
-            user_state[chat_id] = {}
-            grant_vip(chat_id, info["vip"], info["plan"], info["days"], "CODE")
-            send(ADMIN_ID, f"🎟️ *CODE REDEEMED*\nCode: `{code}`\nUser: @{username} ({chat_id})")
+            user_state[chat_id] = {"username": username}
+            expiry = grant_vip(chat_id, info["vip"], info["plan"], info["days"], "CODE", username=username)
+            notify_code_redeemed(code, chat_id, username, info, expiry)
         elif user_state.get(chat_id, {}).get("awaiting_hash"):
             s = user_state.get(chat_id, {})
             if has_photo:
@@ -559,16 +578,21 @@ def handle_update(upd):
         chat_id = cb["message"]["chat"]["id"]
         msg_id = cb["message"]["message_id"]
         data = cb["data"]
+        username_cb = cb["from"].get("username", "")
+        if chat_id not in user_state:
+            user_state[chat_id] = {}
+        if username_cb:
+            user_state[chat_id]["username"] = username_cb
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
         if data == "redeem":
-            user_state[chat_id] = {"awaiting_code": True}
+            user_state[chat_id] = {"awaiting_code": True, "username": username_cb or user_state[chat_id].get("username", "")}
             edit(chat_id, msg_id, REDEEM_TEXT, [[{"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
         elif data == "archives":
             edit(chat_id, msg_id, ARCHIVES_TEXT, [[{"text": "📚 Open VIP Archives", "url": ARCHIVES_LINK}], [{"text": "👑 Join VIP Now", "callback_data": "back_vips"}], [{"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
         elif data == "help":
             edit(chat_id, msg_id, HELP_TEXT, [[{"text": "💬 Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}, {"text": "⬅️ Back to Menu", "callback_data": "back_vips"}]])
         elif data == "back_vips":
-            user_state[chat_id] = {}
+            user_state[chat_id] = {"username": username_cb or user_state[chat_id].get("username", "")}
             edit(chat_id, msg_id, WELCOME, vip_keyboard())
         elif data.startswith("back_plans_"):
             vip_key = data.split("_")[2]
@@ -580,7 +604,8 @@ def handle_update(upd):
             edit(chat_id, msg_id, txt, plans_keyboard(vip_key))
         elif data.startswith("vip_"):
             vip_key = data.split("_")[1]
-            user_state[chat_id] = {"vip": vip_key}
+            prev_username = user_state.get(chat_id, {}).get("username", username_cb)
+            user_state[chat_id] = {"vip": vip_key, "username": prev_username}
             vip = VIPS[vip_key]
             txt = f"{vip.get('bold', vip['name'])}\n{vip['desc']}\n\n💰 *PRICE LIST:*\n"
             for p in vip["plans"]:
@@ -591,7 +616,8 @@ def handle_update(upd):
             _, vip_key, idx = data.split("_")
             idx = int(idx)
             plan = VIPS[vip_key]["plans"][idx]
-            user_state[chat_id] = {"vip": vip_key, "plan": plan, "plan_idx": idx}
+            prev_username = user_state.get(chat_id, {}).get("username", username_cb)
+            user_state[chat_id] = {"vip": vip_key, "plan": plan, "plan_idx": idx, "username": prev_username}
             edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:", pay_keyboard(vip_key, idx))
         elif data.startswith("pay_"):
             pay_key = data.split("_")[1]
@@ -606,7 +632,7 @@ def handle_update(upd):
             if pay_key == "usdt":
                 send_qr(chat_id, f"{usdt_text(plan)}\n\n👇 *Now send BOTH: Screenshot + TXID*", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
             elif pay_key == "paypal":
-                res = paypal_create_invoice(chat_id, vip_key, plan_idx)
+                res = paypal_create_invoice(chat_id, vip_key, plan_idx, username=user_state.get(chat_id, {}).get("username", username_cb))
                 if not res or not res.get("approve_url"):
                     err = res.get("error", "Unknown") if isinstance(res, dict) else "Unknown"
                     edit(chat_id, msg_id, f"❌ PayPal invoice failed.\n\nDebug: {err}\n\nContact Admin @daily98admin.\n\nOr use USDT / Card.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
@@ -627,7 +653,9 @@ def handle_update(upd):
             vip_key = s.get("vip","gold")
             plan = s.get("plan","")
             days = get_days(plan)
-            grant_vip(tid, vip_key, plan, days, "MANUAL")
+            subs_tmp = load_subs()
+            uname = s.get("username", "") or subs_tmp.get(str(tid), {}).get("username", "")
+            grant_vip(tid, vip_key, plan, days, "MANUAL", username=uname)
             edit(chat_id, msg_id, f"✅ Approved! Expires {(datetime.datetime.now()+datetime.timedelta(days=days)).strftime('%d %b %Y')}")
         elif data.startswith("decline_"):
             tid = int(data.split("_")[1])
@@ -655,7 +683,14 @@ def checker():
             changed = False
             for uid, info in list(subs.items()):
                 exp = datetime.datetime.fromisoformat(info["expiry"])
-                if not info.get("reminded") and (exp - now).total_seconds() < 86400 and (exp - now).total_seconds() > 0:
+                seconds_left = (exp - now).total_seconds()
+                vip_name = VIPS.get(info.get("vip", ""), {}).get("name", info.get("vip", "VIP"))
+                client_str = format_client(info, uid)
+                if not info.get("notified_30min") and 0 < seconds_left <= 1800:
+                    send(ADMIN_ID, f"⚠️ *VIP EXPIRING IN 30 MIN*\n\n👤 Client: {client_str}\n🎫 VIP: {vip_name}\n📋 Plan: {info.get('plan')}\n⏰ Expires: {exp.strftime('%d %b %Y %H:%M')}\n\nWill be removed from VIP in 30 minutes if not renewed.")
+                    info["notified_30min"] = True
+                    changed = True
+                if not info.get("reminded") and seconds_left < 86400 and seconds_left > 0:
                     send(int(uid), f"⏰ *Reminder:* Your VIP expires *TOMORROW* ({exp.strftime('%d %b %Y')}). Renew now to stay in VIP!")
                     info["reminded"] = True; changed = True
                 if now > exp:
@@ -663,10 +698,11 @@ def checker():
                         api("banChatMember", {"chat_id": int(gid), "user_id": int(uid)})
                         api("unbanChatMember", {"chat_id": int(gid), "user_id": int(uid)})
                     send(int(uid), "❌ Your VIP has expired and you've been removed. Message admin to renew.")
+                    send(ADMIN_ID, f"❌ *VIP REMOVED*\n👤 Client: {client_str}\n🎫 VIP: {vip_name}\n📋 Plan: {info.get('plan')}\nExpired and removed from VIP.")
                     del subs[uid]; changed = True
             if changed: save_subs(subs)
         except Exception as e: print("Checker error", e)
-        time.sleep(3600)
+        time.sleep(300)
 
 app = Flask(__name__)
 @app.route("/")
@@ -704,8 +740,8 @@ def paypal_webhook():
                     if cap.get("status") != "COMPLETED":
                         return "OK", 200
             chat_id = target["chat_id"]; vip_key = target["vip"]; plan = target["plan"]; days = get_days(plan)
-            grant_vip(chat_id, vip_key, plan, days, "PAYPAL-AUTO")
-            send(ADMIN_ID, f"🤖 *PAYPAL AUTO-APPROVED*\nUser: {chat_id}\nPlan: {plan}\nAmount: ${target.get('usd')} / €{target.get('eur')}\nEvent: {event}")
+            grant_vip(chat_id, vip_key, plan, days, "PAYPAL-AUTO", username=target.get("username", ""))
+            send(ADMIN_ID, f"🤖 *PAYPAL AUTO-APPROVED*\nUser: @{target.get('username','')} ({chat_id})\nPlan: {plan}\nAmount: ${target.get('usd')} / €{target.get('eur')}\nEvent: {event}")
             if target_key:
                 del pending[target_key]; save_pending(pending)
         return "OK", 200
