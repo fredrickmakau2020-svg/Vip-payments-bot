@@ -476,7 +476,7 @@ def handle_update(upd):
             codes = load_codes()
             codes[code] = {"vip": vip_key, "days": days, "plan": f"{VIPS[vip_key]['name']} - {days} Days (CODE)", "used": False, "used_by": None, "created": datetime.datetime.now().isoformat()}
             save_codes(codes)
-            send(chat_id, f"✅ *CODE GENERATED*\n\nCode: `{code}`\nVIP: {VIPS[vip_key]['name']}\nDuration: {days} days")
+            send(chat_id, f"✅ *CODE GENERATED*\n\nCode: `{code}`\nVIP: {VIPS[vip_key]['name']}\nDuration: {days} days\n\n📩 *SEND THIS TO MEMBER:*\n\n👑 *Your Daily98 VIP Code is Ready!*\n\n🎟️ Code: `{code}`\n🎫 VIP: {VIPS[vip_key]['name']}\n⏳ Duration: {days} days\n\n*How to Redeem:*\n1️⃣ Open Daily98 Payments Bot\n2️⃣ Tap /start\n3️⃣ Tap 🎟️ *Redeem Code*\n4️⃣ Paste your code and send\n\n✅ You will get your VIP link instantly!")
             return
         if text.startswith("/codes") and is_admin:
             codes = load_codes()
