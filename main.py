@@ -269,10 +269,10 @@ def edit_back_to_pay(chat_id, msg_id, text, keyboard=None):
 
 def vip_keyboard():
     kb = [
-        [{"text": VIPS["gold"]["name"], "callback_data": "vip_gold", "style": "primary"}],
-        [{"text": VIPS["single"]["name"], "callback_data": "vip_single"}],
-        [{"text": VIPS["classic"]["name"], "callback_data": "vip_classic"}],
-        [{"text": VIPS["all"]["name"], "callback_data": "vip_all", "style": "success"}],
+        [{"text": f"🟡 {VIPS['gold']['name']}", "callback_data": "vip_gold"}],
+        [{"text": f"🔵 {VIPS['single']['name']}", "callback_data": "vip_single", "style": "primary"}],
+        [{"text": f"🟢 {VIPS['classic']['name']}", "callback_data": "vip_classic", "style": "success"}],
+        [{"text": f"🟤 {VIPS['all']['name']}", "callback_data": "vip_all"}],
         [{"text": "🎟️ I Have A Code - Redeem Access", "callback_data": "redeem"}],
         [{"text": "🆘 Contact Support - Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}],
         [{"text": "📚 VIP Archives - Past Wins & Proof", "callback_data": "archives"}],
