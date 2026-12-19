@@ -92,7 +92,6 @@ VIPS = {
     "all": {"name": "🔥 BEST VALUE - ALL 3 PLANS", "desc": "Gold + Single + Classic.", "plans": ["1 Week - €69 (Save €36)", "1 Month - €150 (Save €100)"], "bold": "*ALL 3 PLANS*"},
 }
 
-# DAILY98 STANDARD: 1 EUR = 1 USD = 1 USDT - PARITY, NO LIVE CONVERSION
 _rate_cache = {"rate": 1.0, "time": 0}
 def get_eur_to_usdt_rate():
     return 1.0
@@ -144,7 +143,6 @@ def paypal_get_token():
     tok, _ = paypal_get_token_debug()
     return tok
 
-# PayPal CHECKOUT ORDERS - NO MORE INVOICES, NO MORE SCHEDULED
 def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None, username=""):
     token, err = paypal_get_token_debug()
     if not token:
@@ -430,12 +428,16 @@ def handle_update(upd):
         msg = upd["message"]
         chat_id = msg["chat"]["id"]
         text = (msg.get("text", "") or "").strip()
+        # PHOTO messages have no text - use caption as text
+        if not text and msg.get("caption"):
+            text = msg.get("caption", "").strip()
         username = msg["from"].get("username", "")
         if chat_id not in user_state:
             user_state[chat_id] = {}
         if username:
             user_state[chat_id]["username"] = username
         has_photo = "photo" in msg
+        has_doc = "document" in msg
         is_admin = str(chat_id) == str(ADMIN_ID)
         if text in ["📋 Plans", "Plans"]:
             user_state[chat_id] = {"username": username} if username else {}
@@ -567,10 +569,30 @@ def handle_update(upd):
             else:
                 send(chat_id, f"❌ *Not Verified:* {detail}\n\nNeed {need} USDT")
         else:
+            # ===== FIXED: RANDOM TEXT NO LONGER TRIGGERS APPROVE / DECLINE =====
             s = user_state.get(chat_id, {})
+            # FIX 1: No plan + payment selected = not a payment, just chat
+            if not s.get("vip") or not s.get("plan") or not s.get("payment"):
+                if text.lower() in ["hi", "hello", "hey", "how you doing", "how are you"] or len(text) < 20:
+                    send(chat_id, "👋 Hi! Welcome to Daily98 👑\n\nTap 📋 Plans to choose your VIP plan to get started.")
+                else:
+                    send(chat_id, "👋 Hi! To join VIP, tap 📋 Plans first.\n\nIf you already paid, please send your payment SCREENSHOT here after choosing your plan.")
+                return
+            # FIX 2: Skrill / Bank MUST be photo/document, text alone is not proof
+            pay_method = s.get("payment", "")
+            caption = msg.get("caption", "") or ""
+            if pay_method in ["skrill", "bank"] and not has_photo and not has_doc:
+                send(chat_id, "📸 Please send a *SCREENSHOT / PHOTO* of your payment, not just text.\n\nText alone can't be verified.\n\nSend your screenshot here 👇")
+                return
+            # FIX 3: Mobile / WU - text allowed ONLY if it looks like a code, not "Hi" / "paid"
+            if pay_method in ["mobile", "wu"] and not has_photo and not has_doc:
+                if len(text) < 5 or text.lower() in ["hi", "hello", "hey", "how you doing", "done", "paid", "i have paid", "i paid", "i've paid"]:
+                    send(chat_id, "📱 For Mobile Money / WU, please send:\n\n• Your *M-Pesa Code* or *MTCN*\n• OR a *Screenshot* of payment\n\nExample: `QJ7X...` or MTCN number")
+                    return
+            # ONLY NOW - real proof - forward to Admin
             vip = VIPS.get(s.get("vip", ""), {})
             api("forwardMessage", {"chat_id": ADMIN_ID, "from_chat_id": chat_id, "message_id": msg["message_id"]})
-            send(ADMIN_ID, f"💰 *NEW PAYMENT*\nUser: @{username} ({chat_id})\nVIP: {vip.get('name','Unknown')}\nPlan: {s.get('plan')}\nMethod: {s.get('payment')}\nProof: {msg.get('caption','') or text}", approve_keyboard(chat_id))
+            send(ADMIN_ID, f"💰 *NEW PAYMENT*\nUser: @{username} ({chat_id})\nVIP: {vip.get('name','Unknown')}\nPlan: {s.get('plan')}\nMethod: {s.get('payment')}\nProof: {caption or text}", approve_keyboard(chat_id))
             send(chat_id, "📩 Proof received! Admin will approve you shortly.")
 
     if "callback_query" in upd:
