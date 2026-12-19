@@ -428,7 +428,6 @@ def handle_update(upd):
         msg = upd["message"]
         chat_id = msg["chat"]["id"]
         text = (msg.get("text", "") or "").strip()
-        # PHOTO messages have no text - use caption as text
         if not text and msg.get("caption"):
             text = msg.get("caption", "").strip()
         username = msg["from"].get("username", "")
@@ -574,9 +573,9 @@ def handle_update(upd):
             # FIX 1: No plan + payment selected = not a payment, just chat
             if not s.get("vip") or not s.get("plan") or not s.get("payment"):
                 if text.lower() in ["hi", "hello", "hey", "how you doing", "how are you"] or len(text) < 20:
-                    send(chat_id, "👋 Hi! Welcome to Daily98 👑\n\nTap 📋 Plans to choose your VIP plan to get started.")
+                    send(chat_id, "👋 Hi! Welcome to Daily98 👑\n\nTap 📋 Plans to choose your VIP plan to get started.\n\nContact Admin for Help @daily98admin")
                 else:
-                    send(chat_id, "👋 Hi! To join VIP, tap 📋 Plans first.\n\nIf you already paid, please send your payment SCREENSHOT here after choosing your plan.")
+                    send(chat_id, "👋 Hi! To join VIP, tap 📋 Plans first.\n\nIf you already paid, please send your payment SCREENSHOT here after choosing your plan.\n\nContact Admin for Help @daily98admin")
                 return
             # FIX 2: Skrill / Bank MUST be photo/document, text alone is not proof
             pay_method = s.get("payment", "")
