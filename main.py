@@ -151,10 +151,11 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None, username
     pending = load_pending()
     pending[order_ref] = {"chat_id": chat_id, "vip": vip_key, "plan": plan, "eur": eur, "usd": usd, "created": datetime.datetime.now().isoformat(), "type": "order", "username": username}
     save_pending(pending)
+    # ===== FIXED: application_context landing_page must be NO_PREFERENCE, NOT GUEST_CHECKOUT =====
     payload = {
         "intent": "CAPTURE",
         "purchase_units": [{"reference_id": order_ref, "description": f"{PAYPAL_DESCRIPTOR} - {plan}", "custom_id": order_ref, "invoice_id": order_ref, "amount": {"currency_code": "USD", "value": f"{usd:.2f}"}}],
-        "application_context": {"brand_name": "Daily98 VIP", "landing_page": "GUEST_CHECKOUT", "user_action": "PAY_NOW", "shipping_preference": "NO_SHIPPING", "return_url": "https://t.me/daily98admin", "cancel_url": "https://t.me/daily98admin"},
+        "application_context": {"brand_name": "Daily98 VIP", "landing_page": "NO_PREFERENCE", "user_action": "PAY_NOW", "shipping_preference": "NO_SHIPPING", "return_url": "https://t.me/daily98admin", "cancel_url": "https://t.me/daily98admin"},
         "payment_source": {"paypal": {"experience_context": {"payment_method_preference": "IMMEDIATE_PAYMENT_REQUIRED", "landing_page": "GUEST_CHECKOUT", "user_action": "PAY_NOW"}}}
     }
     r = requests.post(f"{PAYPAL_API}/v2/checkout/orders", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json=payload, timeout=15)
@@ -190,7 +191,6 @@ def save_pending(d):
         with open("pending_paypal.json","w") as f: json.dump(d,f)
     except Exception as e: print("Save pending error", e)
 
-# ===== DASHBOARD STORAGE =====
 def load_users():
     try:
         if REDIS_URL and REDIS_TOKEN:
@@ -210,14 +210,10 @@ def save_users(d):
 
 def track_user(chat_id, username=""):
     try:
-        users = load_users()
-        uid = str(chat_id)
-        now = datetime.datetime.now().isoformat()
-        if uid not in users:
-            users[uid] = {"username": username, "first_seen": now, "last_seen": now, "starts": 1}
+        users = load_users(); uid = str(chat_id); now = datetime.datetime.now().isoformat()
+        if uid not in users: users[uid] = {"username": username, "first_seen": now, "last_seen": now, "starts": 1}
         else:
-            users[uid]["last_seen"] = now
-            users[uid]["starts"] = users[uid].get("starts", 0) + 1
+            users[uid]["last_seen"] = now; users[uid]["starts"] = users[uid].get("starts", 0) + 1
             if username: users[uid]["username"] = username
         save_users(users)
     except Exception as e: print("track_user error", e)
@@ -618,9 +614,7 @@ def admin_dashboard():
         return "❌ Unauthorized - wrong key", 403
     subs = load_subs(); users = load_users(); codes = load_codes()
     now = datetime.datetime.now()
-    total_users = len(users)
-    total_paid = len(subs)
-    active = 0; expired_soon = 0; revenue = 0; today_paid = 0
+    total_users = len(users); total_paid = len(subs); active = 0; expired_soon = 0; revenue = 0; today_paid = 0
     by_vip = {"gold": 0, "single": 0, "classic": 0, "all": 0}
     by_vip_rev = {"gold": 0, "single": 0, "classic": 0, "all": 0}
     rows = ""
@@ -637,7 +631,6 @@ def admin_dashboard():
         uname = info.get("username","")
         status = "🟢 ACTIVE" if is_active else "🔴 EXPIRED"
         rows += f"<tr><td>@{uname}</td><td>{uid}</td><td>{info.get('vip','')}</td><td>{info.get('plan','')}</td><td>€{eur}</td><td>{paid_at}</td><td>{exp.strftime('%d %b %Y')}</td><td>{status}</td><td>{info.get('source','')}</td></tr>"
-    # users who never paid
     never_paid = total_users - total_paid
     conv = round((total_paid/total_users*100) if total_users else 0, 1)
     html = f"""
@@ -664,7 +657,6 @@ def admin_dashboard():
     <h2>📋 All Paid Clients</h2>
     <input id='s' placeholder='Search username / ID / plan...' onkeyup="let q=this.value.toLowerCase();document.querySelectorAll('tbody tr').forEach(r=>r.style.display=r.innerText.toLowerCase().includes(q)?'':'none')">
     <table><thead><tr><th>Username</th><th>Chat ID</th><th>VIP</th><th>Plan</th><th>Paid €</th><th>Paid Date</th><th>Expiry</th><th>Status</th><th>Source</th></tr></thead><tbody>{rows}</tbody></table>
-    <p style='color:#888'>Total Users in bot_users: {total_users} | Codes generated: {len(codes)} | Note: Revenue counts current active subs in this version. Past expired subs that were deleted are not counted - upgrade to full history in C version.</p>
     </body></html>
     """
     return html
