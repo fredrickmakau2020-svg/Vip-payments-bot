@@ -60,7 +60,7 @@ No worries, we're here to help you!
 
 ⏰ Support Hours: Daily 8am - 11pm
 
-Just type your question below 👇"""
+👇 Click /start to view menu"""
 
 ARCHIVES_TEXT = """📚 *VIP ARCHIVES - PAST WINS*
 
@@ -74,7 +74,7 @@ Here you can see our past winning tickets, settled slips & results history.
 
 Full archives are inside VIP. But tap below to see our public proof channel.
 
-👇"""
+👇 Click /start to view menu"""
 
 REDEEM_TEXT = """🎟️ *REDEEM ACCESS CODE*
 
@@ -84,7 +84,7 @@ If Admin gave you a code, just send it here now.
 
 Example: `D98-8K2P9X`
 
-👇 Type / Send your code:"""
+👇 Click /start to view menu"""
 
 VIPS = {
     "gold": {"name": "🥇 GOLD VIP - BANKER TICKET", "desc": "2-5 Odds Daily.", "plans": ["3 Days - €20", "1 Week - €40", "1 Month - €100"], "bold": "*GOLD VIP*"},
@@ -106,13 +106,13 @@ def eur_to_usd(eur):
 
 def usdt_text(plan):
     usdt_price, rate, eur = get_usdt_price(plan)
-    return f"💎 *CRYPTO USDT (TRC20)*\n\n💰 *SEND EXACTLY: {usdt_price} USDT*\nPlan: {plan}\nRate: 1 EUR = 1 USDT (Daily98 Parity - You Save ~17%)\nSo €{eur} = {usdt_price} USDT\n\n📷 *Scan QR above* or copy address below:\n`{USDT}`\nNetwork: TRC20 - NOT Binance Pay, send on-chain\n\n*AUTOMATIC:* Send BOTH here:\n1️⃣ Screenshot of payment\n2️⃣ Transaction Hash (TXID)\n\nBot will verify + approve you instantly."
+    return f"💎 *CRYPTO USDT (TRC20)*\n\n💰 *SEND EXACTLY: {usdt_price} USDT*\nPlan: {plan}\nRate: 1 EUR = 1 USDT (Daily98 Parity - You Save ~17%)\nSo €{eur} = {usdt_price} USDT\n\n📷 *Scan QR above* or copy address below:\n`{USDT}`\nNetwork: TRC20 - NOT Binance Pay, send on-chain\n\n*AUTOMATIC:* Send BOTH here:\n1️⃣ Screenshot of payment\n2️⃣ Transaction Hash (TXID)\n\nBot will verify + approve you instantly.\n\n👇 Click /start to view menu"
 
 PAYMENTS = {
-    "skrill": f"💳 *SKRILL*\nSend to:\n`{SKRILL}`\n\nSend screenshot + Email",
-    "bank": "🏦 *BANK TRANSFER*\nContact Admin for Bank Details\n\nSend screenshot + Reference",
-    "mobile": f"📱 *MOBILE MONEY*\nM-Pesa: {MPESA}\nAirtel: {AIRTEL}\n\nSend Code + Screenshot",
-    "wu": f"🌍 *WESTERN UNION / MONEYGRAM*\nName: {WU_NAME}\nCountry: {WU_COUNTRY}\nContact: {WU_CONTACT}\n\nSend: MTCN + Sender Name + Country + Receipt Photo",
+    "skrill": f"💳 *SKRILL*\nSend to:\n`{SKRILL}`\n\nSend screenshot + Email\n\n👇 Click /start to view menu",
+    "bank": "🏦 *BANK TRANSFER*\nContact Admin for Bank Details\n\nSend screenshot + Reference\n\n👇 Click /start to view menu",
+    "mobile": f"📱 *MOBILE MONEY*\nM-Pesa: {MPESA}\nAirtel: {AIRTEL}\n\nSend Code + Screenshot\n\n👇 Click /start to view menu",
+    "wu": f"🌍 *WESTERN UNION / MONEYGRAM*\nName: {WU_NAME}\nCountry: {WU_COUNTRY}\nContact: {WU_CONTACT}\n\nSend: MTCN + Sender Name + Country + Receipt Photo\n\n👇 Click /start to view menu",
 }
 
 def paypal_get_token_debug():
@@ -151,7 +151,6 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None, username
     pending = load_pending()
     pending[order_ref] = {"chat_id": chat_id, "vip": vip_key, "plan": plan, "eur": eur, "usd": usd, "created": datetime.datetime.now().isoformat(), "type": "order", "username": username}
     save_pending(pending)
-    # SIMPLE WORKING VERSION - NO payment_source, only application_context
     payload = {
         "intent": "CAPTURE",
         "purchase_units": [{"reference_id": order_ref, "description": f"{PAYPAL_DESCRIPTOR} - {plan}", "custom_id": order_ref, "invoice_id": order_ref, "amount": {"currency_code": "USD", "value": f"{usd:.2f}"}}],
@@ -376,7 +375,7 @@ def grant_vip(chat_id, vip_key, plan, days, source="CODE", username=""):
         r = api("createChatInviteLink", {"chat_id": int(gid), "member_limit": 1, "expire_date": int(expiry.timestamp())})
         if r.get("result"): links_text += r["result"]["invite_link"] + "\n"
     if not links_text: links_text = "Contact admin for link - bot must be admin in channel"
-    send(chat_id, f"✅ *Payment Approved!* Welcome 👑\n\nPlan: *{plan}*\nExpires: *{expiry.strftime('%d %b %Y')}* ({days} days)\n\n👉 *JOIN VIP CHANNEL HERE:*\n{links_text}\n\nYou'll get a reminder 1 day before expiry.")
+    send(chat_id, f"✅ *Payment Approved!* Welcome 👑\n\nPlan: *{plan}*\nExpires: *{expiry.strftime('%d %b %Y')}* ({days} days)\n\n👉 *JOIN VIP CHANNEL HERE:*\n{links_text}\n\nYou'll get a reminder 1 day before expiry.\n\n👇 Click /start to view menu")
     return expiry
 
 def notify_code_redeemed(code, chat_id, username, info, expiry):
@@ -395,9 +394,9 @@ def auto_approve(chat_id, username=""):
 def show_status(chat_id):
     subs = load_subs(); info = subs.get(str(chat_id))
     if not info:
-        send(chat_id, "📊 *YOUR STATUS*\n\n❌ You are not in VIP yet.\n\nTap 📋 Plans to join."); return
+        send(chat_id, "📊 *YOUR STATUS*\n\n❌ You are not in VIP yet.\n\nTap 📋 Plans to join.\n\n👇 Click /start to view menu"); return
     exp = datetime.datetime.fromisoformat(info["expiry"]); left = (exp - datetime.datetime.now()).days
-    send(chat_id, f"📊 *YOUR STATUS*\n\n✅ Active VIP\nPlan: *{info['plan']}*\nExpires: *{exp.strftime('%d %b %Y')}*\nDays Left: *{left} days*\n\nTap 📋 Plans to renew.")
+    send(chat_id, f"📊 *YOUR STATUS*\n\n✅ Active VIP\nPlan: *{info['plan']}*\nExpires: *{exp.strftime('%d %b %Y')}*\nDays Left: *{left} days*\n\nTap 📋 Plans to renew.\n\n👇 Click /start to view menu")
 
 user_state = {}
 
@@ -457,8 +456,8 @@ def handle_update(upd):
             parts = text.split()
             if len(parts) >= 2:
                 code = parts[1].upper().strip(); codes = load_codes(); info = codes.get(code)
-                if not info: send(chat_id, "❌ Invalid code."); return
-                if info.get("used"): send(chat_id, "❌ This code was already used."); return
+                if not info: send(chat_id, "❌ Invalid code.\n\n👇 Click /start to view menu"); return
+                if info.get("used"): send(chat_id, "❌ This code was already used.\n\n👇 Click /start to view menu"); return
                 info["used"] = True; info["used_by"] = chat_id; save_codes(codes)
                 expiry = grant_vip(chat_id, info["vip"], info["plan"], info["days"], "CODE", username=username)
                 notify_code_redeemed(code, chat_id, username, info, expiry); return
@@ -468,7 +467,7 @@ def handle_update(upd):
         elif text.startswith("/"): pass
         elif user_state.get(chat_id, {}).get("awaiting_code"):
             code = text.upper().strip().split()[0]; codes = load_codes(); info = codes.get(code)
-            if not info: send(chat_id, "❌ Invalid code. Try again or contact Admin @daily98admin"); return
+            if not info: send(chat_id, "❌ Invalid code. Try again or contact Admin @daily98admin\n\n👇 Click /start to view menu"); return
             if info.get("used"): send(chat_id, "❌ This code was already used."); user_state[chat_id] = {"username": username}; return
             info["used"] = True; info["used_by"] = chat_id; save_codes(codes)
             user_state[chat_id] = {"username": username}
@@ -484,35 +483,35 @@ def handle_update(upd):
                     send(chat_id, "✅ Screenshot received! Checking your TX Hash now...")
                     need, _, _ = get_usdt_price(s.get("plan", "")); ok, detail = verify_usdt(s["usdt_tx"], need)
                     if ok: s["awaiting_hash"] = False; auto_approve(chat_id, username)
-                    else: send(chat_id, f"❌ *Not Verified:* {detail}")
+                    else: send(chat_id, f"❌ *Not Verified:* {detail}\n\n👇 Click /start to view menu")
                 else: send(chat_id, "✅ Screenshot received! 📸\n\nNow send your *Transaction Hash (TXID)*")
                 return
             tx = text.split()[0] if text else ""
-            if len(tx) != 64: send(chat_id, "❌ That doesn't look like a TX Hash. It should be 64 characters long."); return
+            if len(tx) != 64: send(chat_id, "❌ That doesn't look like a TX Hash. It should be 64 characters long.\n\n👇 Click /start to view menu"); return
             s["usdt_tx"] = tx
             if not s.get("usdt_screenshot"): send(chat_id, "✅ TX Hash received! 🔍\n\nNow send your *Screenshot*"); return
             send(chat_id, "🔍 Both received! Checking blockchain...")
             need, _, _ = get_usdt_price(s.get("plan", "")); ok, detail = verify_usdt(tx, need)
             if ok: s["awaiting_hash"] = False; auto_approve(chat_id, username)
-            else: send(chat_id, f"❌ *Not Verified:* {detail}\n\nNeed {need} USDT")
+            else: send(chat_id, f"❌ *Not Verified:* {detail}\n\nNeed {need} USDT\n\n👇 Click /start to view menu")
         else:
             s = user_state.get(chat_id, {})
             if not s.get("vip") or not s.get("plan") or not s.get("payment"):
                 if text.lower() in ["hi", "hello", "hey", "how you doing", "how are you"] or len(text) < 20:
-                    send(chat_id, "👋 Hi! Welcome to Daily98 👑\n\nTap 📋 Plans to choose your VIP plan to get started.\n\nContact Admin for Help @daily98admin")
+                    send_with_bottom_menu(chat_id, "👋 Hi! Welcome to Daily98 👑\n\n👇 Click /start to view menu\n\nThen tap 📋 Plans to choose your VIP plan to get started.\n\nContact Admin for Help @daily98admin")
                 else:
-                    send(chat_id, "👋 Hi! To join VIP, tap 📋 Plans first.\n\nIf you already paid, please send your payment SCREENSHOT here after choosing your plan.\n\nContact Admin for Help @daily98admin")
+                    send_with_bottom_menu(chat_id, "👋 Hi! To join VIP, click /start first.\n\n👇 Click /start to view menu\n\nThen tap 📋 Plans, choose plan, then pay.\n\nIf you already paid, please send your payment SCREENSHOT here after choosing your plan.\n\nContact Admin for Help @daily98admin")
                 return
             pay_method = s.get("payment", ""); caption = msg.get("caption", "") or ""
             if pay_method in ["skrill", "bank"] and not has_photo and not has_doc:
-                send(chat_id, "📸 Please send a *SCREENSHOT / PHOTO* of your payment, not just text.\n\nText alone can't be verified.\n\nSend your screenshot here 👇"); return
+                send(chat_id, "📸 Please send a *SCREENSHOT / PHOTO* of your payment, not just text.\n\nText alone can't be verified.\n\nSend your screenshot here 👇\n\n👇 Click /start to view menu"); return
             if pay_method in ["mobile", "wu"] and not has_photo and not has_doc:
                 if len(text) < 5 or text.lower() in ["hi", "hello", "hey", "how you doing", "done", "paid", "i have paid", "i paid", "i've paid"]:
-                    send(chat_id, "📱 For Mobile Money / WU, please send:\n\n• Your *M-Pesa Code* or *MTCN*\n• OR a *Screenshot* of payment\n\nExample: `QJ7X...` or MTCN number"); return
+                    send(chat_id, "📱 For Mobile Money / WU, please send:\n\n• Your *M-Pesa Code* or *MTCN*\n• OR a *Screenshot* of payment\n\nExample: `QJ7X...` or MTCN number\n\n👇 Click /start to view menu"); return
             vip = VIPS.get(s.get("vip", ""), {})
             api("forwardMessage", {"chat_id": ADMIN_ID, "from_chat_id": chat_id, "message_id": msg["message_id"]})
             send(ADMIN_ID, f"💰 *NEW PAYMENT*\nUser: @{username} ({chat_id})\nVIP: {vip.get('name','Unknown')}\nPlan: {s.get('plan')}\nMethod: {s.get('payment')}\nProof: {caption or text}", approve_keyboard(chat_id))
-            send(chat_id, "📩 Proof received! Admin will approve you shortly.")
+            send(chat_id, "📩 Proof received! Admin will approve you shortly.\n\n👇 Click /start to view menu")
     if "callback_query" in upd:
         cb = upd["callback_query"]; chat_id = cb["message"]["chat"]["id"]; msg_id = cb["message"]["message_id"]; data = cb["data"]; username_cb = cb["from"].get("username", "")
         if chat_id not in user_state: user_state[chat_id] = {}
@@ -532,18 +531,18 @@ def handle_update(upd):
             vip_key = data.split("_")[2]; vip = VIPS[vip_key]
             txt = f"{vip.get('bold', vip['name'])}\n{vip['desc']}\n\n💰 *PRICE LIST:*\n"
             for p in vip["plans"]: txt += f"• {p}\n"
-            txt += "\nChoose duration:"; edit(chat_id, msg_id, txt, plans_keyboard(vip_key))
+            txt += "\nChoose duration:\n\n👇 Click /start to view menu"; edit(chat_id, msg_id, txt, plans_keyboard(vip_key))
         elif data.startswith("vip_"):
             vip_key = data.split("_")[1]; prev_username = user_state.get(chat_id, {}).get("username", username_cb)
             user_state[chat_id] = {"vip": vip_key, "username": prev_username}; vip = VIPS[vip_key]
             txt = f"{vip.get('bold', vip['name'])}\n{vip['desc']}\n\n💰 *PRICE LIST:*\n"
             for p in vip["plans"]: txt += f"• {p}\n"
-            txt += "\nChoose duration:"; edit(chat_id, msg_id, txt, plans_keyboard(vip_key))
+            txt += "\nChoose duration:\n\n👇 Click /start to view menu"; edit(chat_id, msg_id, txt, plans_keyboard(vip_key))
         elif data.startswith("plan_"):
             _, vip_key, idx = data.split("_"); idx = int(idx); plan = VIPS[vip_key]["plans"][idx]
             prev_username = user_state.get(chat_id, {}).get("username", username_cb)
             user_state[chat_id] = {"vip": vip_key, "plan": plan, "plan_idx": idx, "username": prev_username}
-            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:", pay_keyboard(vip_key, idx))
+            edit(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:\n\n👇 Click /start to view menu", pay_keyboard(vip_key, idx))
         elif data.startswith("pay_"):
             pay_key = data.split("_")[1]
             if chat_id in user_state:
@@ -555,22 +554,22 @@ def handle_update(upd):
                 res = paypal_create_invoice(chat_id, vip_key, plan_idx, username=user_state.get(chat_id, {}).get("username", username_cb))
                 if not res or not res.get("approve_url"):
                     err = res.get("error", "Unknown") if isinstance(res, dict) else "Unknown"
-                    edit(chat_id, msg_id, f"❌ PayPal invoice failed.\n\nDebug: {err}\n\nContact Admin @daily98admin.\n\nOr use USDT / Card.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
+                    edit(chat_id, msg_id, f"❌ PayPal invoice failed.\n\nDebug: {err}\n\nContact Admin @daily98admin.\n\nOr use USDT / Card.\n\n👇 Click /start to view menu", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
                 else:
-                    edit(chat_id, msg_id, f"🅿️ *PAYPAL - AUTO*\n\nPlan: *{plan}*\nAmount: *${res['usd']:.2f} USD* (€{res['eur']})\n\n👇 *Tap below to pay:*\nHave PayPal? Use PayPal button.\nNo PayPal? Use 💳 Pay by Card button above instead - that's true card, no account.\n\nAfter payment, bot will auto-approve you in seconds.", [[{"text": f"🅿️ Pay ${res['usd']:.2f} on PayPal - Card or PayPal", "url": res["approve_url"]}], [{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
+                    edit(chat_id, msg_id, f"🅿️ *PAYPAL - AUTO*\n\nPlan: *{plan}*\nAmount: *${res['usd']:.2f} USD* (€{res['eur']})\n\n👇 *Tap below to pay:*\nHave PayPal? Use PayPal button.\nNo PayPal? Use 💳 Pay by Card button above instead - that's true card, no account.\n\nAfter payment, bot will auto-approve you in seconds.\n\n👇 Click /start to view menu", [[{"text": f"🅿️ Pay ${res['usd']:.2f} on PayPal - Card or PayPal", "url": res["approve_url"]}], [{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
             else:
-                edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
+                edit(chat_id, msg_id, f"{PAYMENTS[pay_key]}\n\nAfter paying, send your proof here.\n\n👇 Click /start to view menu", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
         elif data.startswith("back_to_pay_"):
             parts = data.split("_"); vip_key = parts[3]; plan_idx = int(parts[4]) if len(parts) > 4 else 0
             s = user_state.get(chat_id, {}); plan = s.get("plan", "")
-            edit_back_to_pay(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:", pay_keyboard(vip_key, plan_idx))
+            edit_back_to_pay(chat_id, msg_id, f"✅ You selected:\n{VIPS[vip_key].get('bold', VIPS[vip_key]['name'])}\n*{plan}*\n\nChoose Payment Method:\n\n👇 Click /start to view menu", pay_keyboard(vip_key, plan_idx))
         elif data.startswith("approve_"):
             tid = int(data.split("_")[1]); s = user_state.get(tid, {}); vip_key = s.get("vip","gold"); plan = s.get("plan",""); days = get_days(plan)
             subs_tmp = load_subs(); uname = s.get("username", "") or subs_tmp.get(str(tid), {}).get("username", "")
             grant_vip(tid, vip_key, plan, days, "MANUAL", username=uname)
             edit(chat_id, msg_id, f"✅ Approved! Expires {(datetime.datetime.now()+datetime.timedelta(days=days)).strftime('%d %b %Y')}")
         elif data.startswith("decline_"):
-            tid = int(data.split("_")[1]); send(tid, "❌ Payment not confirmed. Please contact admin."); edit(chat_id, msg_id, "❌ Declined!")
+            tid = int(data.split("_")[1]); send(tid, "❌ Payment not confirmed. Please contact admin.\n\n👇 Click /start to view menu"); edit(chat_id, msg_id, "❌ Declined!")
 
 def poll():
     offset = 0; print("Bot polling started...")
@@ -592,11 +591,11 @@ def checker():
                     send(ADMIN_ID, f"⚠️ *VIP EXPIRING IN 30 MIN*\n\n👤 Client: {client_str}\n🎫 VIP: {vip_name}\n📋 Plan: {info.get('plan')}\n⏰ Expires: {exp.strftime('%d %b %Y %H:%M')}")
                     info["notified_30min"] = True; changed = True
                 if not info.get("reminded") and seconds_left < 86400 and seconds_left > 0:
-                    send(int(uid), f"⏰ *Reminder:* Your VIP expires *TOMORROW* ({exp.strftime('%d %b %Y')}). Renew now to stay in VIP!"); info["reminded"] = True; changed = True
+                    send(int(uid), f"⏰ *Reminder:* Your VIP expires *TOMORROW* ({exp.strftime('%d %b %Y')}). Renew now to stay in VIP!\n\n👇 Click /start to view menu"); info["reminded"] = True; changed = True
                 if now > exp:
                     for gid in info.get("groups",[]):
                         api("banChatMember", {"chat_id": int(gid), "user_id": int(uid)}); api("unbanChatMember", {"chat_id": int(gid), "user_id": int(uid)})
-                    send(int(uid), "❌ Your VIP has expired and you've been removed. Message admin to renew.")
+                    send(int(uid), "❌ Your VIP has expired and you've been removed. Message admin to renew.\n\n👇 Click /start to view menu")
                     send(ADMIN_ID, f"❌ *VIP REMOVED*\n👤 Client: {client_str}\n🎫 VIP: {vip_name}\n📋 Plan: {info.get('plan')}\nExpired and removed from VIP.")
                     del subs[uid]; changed = True
             if changed: save_subs(subs)
