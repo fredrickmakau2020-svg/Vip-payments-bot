@@ -151,12 +151,11 @@ def paypal_create_invoice(chat_id, vip_key, plan_idx, payer_email=None, username
     pending = load_pending()
     pending[order_ref] = {"chat_id": chat_id, "vip": vip_key, "plan": plan, "eur": eur, "usd": usd, "created": datetime.datetime.now().isoformat(), "type": "order", "username": username}
     save_pending(pending)
-    # ===== FIXED: application_context landing_page must be NO_PREFERENCE, NOT GUEST_CHECKOUT =====
+    # SIMPLE WORKING VERSION - NO payment_source, only application_context
     payload = {
         "intent": "CAPTURE",
         "purchase_units": [{"reference_id": order_ref, "description": f"{PAYPAL_DESCRIPTOR} - {plan}", "custom_id": order_ref, "invoice_id": order_ref, "amount": {"currency_code": "USD", "value": f"{usd:.2f}"}}],
-        "application_context": {"brand_name": "Daily98 VIP", "landing_page": "NO_PREFERENCE", "user_action": "PAY_NOW", "shipping_preference": "NO_SHIPPING", "return_url": "https://t.me/daily98admin", "cancel_url": "https://t.me/daily98admin"},
-        "payment_source": {"paypal": {"experience_context": {"payment_method_preference": "IMMEDIATE_PAYMENT_REQUIRED", "landing_page": "GUEST_CHECKOUT", "user_action": "PAY_NOW"}}}
+        "application_context": {"brand_name": "Daily98 VIP", "landing_page": "BILLING", "user_action": "PAY_NOW", "shipping_preference": "NO_SHIPPING", "return_url": "https://t.me/daily98admin", "cancel_url": "https://t.me/daily98admin"}
     }
     r = requests.post(f"{PAYPAL_API}/v2/checkout/orders", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json=payload, timeout=15)
     try: j = r.json()
