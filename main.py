@@ -229,15 +229,20 @@ def send(chat_id, text, keyboard=None):
         r = api("sendMessage", data)
     return r
 
-def send_with_bottom_menu(chat_id, text, keyboard=None):
-    if keyboard:
-        return send(chat_id, text, keyboard)
+# ===== FIXED: BOTTOM MENU =====
+def send_bottom_menu(chat_id):
     bottom = {"keyboard": [[{"text": "📋 Plans"}, {"text": "📊 Status"}], [{"text": "🎟️ Redeem Code"}, {"text": "📚 Archives"}], [{"text": "🆘 Support"}]], "resize_keyboard": True, "is_persistent": True}
-    data = {"chat_id": chat_id, "text": text, "parse_mode": "Markdown", "reply_markup": bottom}
+    data = {"chat_id": chat_id, "text": "👇 Use the menu below anytime:", "reply_markup": bottom}
     r = api("sendMessage", data)
     if not r.get("ok"):
         data.pop("parse_mode", None)
-        r = api("sendMessage", data)
+        api("sendMessage", data)
+
+def send_with_bottom_menu(chat_id, text, keyboard=None):
+    # 1. Send main message with inline buttons
+    r = send(chat_id, text, keyboard)
+    # 2. Send SEPARATE message with bottom menu - Telegram needs this, inline + reply can't be in same message
+    send_bottom_menu(chat_id)
     return r
 
 def send_qr(chat_id, text, keyboard=None):
@@ -568,27 +573,22 @@ def handle_update(upd):
             else:
                 send(chat_id, f"❌ *Not Verified:* {detail}\n\nNeed {need} USDT")
         else:
-            # ===== FIXED: RANDOM TEXT NO LONGER TRIGGERS APPROVE / DECLINE =====
             s = user_state.get(chat_id, {})
-            # FIX 1: No plan + payment selected = not a payment, just chat
             if not s.get("vip") or not s.get("plan") or not s.get("payment"):
                 if text.lower() in ["hi", "hello", "hey", "how you doing", "how are you"] or len(text) < 20:
                     send(chat_id, "👋 Hi! Welcome to Daily98 👑\n\nTap 📋 Plans to choose your VIP plan to get started.\n\nContact Admin for Help @daily98admin")
                 else:
                     send(chat_id, "👋 Hi! To join VIP, tap 📋 Plans first.\n\nIf you already paid, please send your payment SCREENSHOT here after choosing your plan.\n\nContact Admin for Help @daily98admin")
                 return
-            # FIX 2: Skrill / Bank MUST be photo/document, text alone is not proof
             pay_method = s.get("payment", "")
             caption = msg.get("caption", "") or ""
             if pay_method in ["skrill", "bank"] and not has_photo and not has_doc:
                 send(chat_id, "📸 Please send a *SCREENSHOT / PHOTO* of your payment, not just text.\n\nText alone can't be verified.\n\nSend your screenshot here 👇")
                 return
-            # FIX 3: Mobile / WU - text allowed ONLY if it looks like a code, not "Hi" / "paid"
             if pay_method in ["mobile", "wu"] and not has_photo and not has_doc:
                 if len(text) < 5 or text.lower() in ["hi", "hello", "hey", "how you doing", "done", "paid", "i have paid", "i paid", "i've paid"]:
                     send(chat_id, "📱 For Mobile Money / WU, please send:\n\n• Your *M-Pesa Code* or *MTCN*\n• OR a *Screenshot* of payment\n\nExample: `QJ7X...` or MTCN number")
                     return
-            # ONLY NOW - real proof - forward to Admin
             vip = VIPS.get(s.get("vip", ""), {})
             api("forwardMessage", {"chat_id": ADMIN_ID, "from_chat_id": chat_id, "message_id": msg["message_id"]})
             send(ADMIN_ID, f"💰 *NEW PAYMENT*\nUser: @{username} ({chat_id})\nVIP: {vip.get('name','Unknown')}\nPlan: {s.get('plan')}\nMethod: {s.get('payment')}\nProof: {caption or text}", approve_keyboard(chat_id))
