@@ -93,7 +93,6 @@ VIPS = {
     "all": {"name": "🔥 BEST VALUE - ALL 3 PLANS", "desc": "Gold + Single + Classic.", "plans": ["1 Week - €69 (Save €36)", "1 Month - €150 (Save €100)"], "bold": "*ALL 3 PLANS*"},
 }
 
-# --- CODE PRICE MAP - CODE VALUE = PLAN VALUE, ALL VIPs ---
 CODE_PRICE_MAP = {
     ("gold", 3): "3 Days - €20",
     ("gold", 7): "1 Week - €40",
@@ -360,9 +359,9 @@ def gen_code():
     return "D98-" + "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
 
 def get_days(plan):
-    if "3 Days" in plan: return 3
-    if "9 Days" in plan: return 9
-    if "70 Days" in plan: return 70
+    if not plan: return 7
+    m = re.search(r"(\d+)\s*Days", plan)
+    if m: return int(m.group(1))
     if "1 Week" in plan: return 7
     if "1 Month" in plan: return 30
     return 7
@@ -456,14 +455,14 @@ def handle_update(upd):
         if text == "/fix_old_codes" and is_admin:
             subs = load_subs(); codes = load_codes()
             fixed_subs = 0; fixed_codes = 0; details = ""
-            # 1. Fix already redeemed subs - ALL VIPs
             for uid, info in list(subs.items()):
                 old_eur = info.get("eur", 0) or 0
                 old_plan = info.get("plan", "")
-                if info.get("source") == "CODE" and (old_eur == 0 or "€" not in old_plan):
+                is_code_like = info.get("source") == "CODE" or "(CODE)" in old_plan
+                if is_code_like and (old_eur == 0 or "€" not in old_plan or "(CODE)" in old_plan):
                     vip_key = info.get("vip", "gold")
                     days = get_days(old_plan)
-                    if days == 7 and "1 Week" not in old_plan and "3 Days" not in old_plan and "1 Month" not in old_plan and "9 Days" not in old_plan and "70 Days" not in old_plan:
+                    if days == 7 and "7 Days" not in old_plan and "1 Week" not in old_plan:
                         for c, ci in codes.items():
                             if str(ci.get("used_by")) == str(uid):
                                 days = ci.get("days", days)
@@ -473,26 +472,24 @@ def handle_update(upd):
                     if new_eur > 0:
                         info["plan"] = new_plan
                         info["eur"] = new_eur
+                        info["source"] = "CODE"
                         subs[uid] = info
                         fixed_subs += 1
                         details += f"SUB @{info.get('username','')} - {vip_key} {days}d -> {new_plan}\n"
-            # 2. Fix unused / old codes still in codes.json - ALL VIPs
             for c, ci in list(codes.items()):
                 old_plan = ci.get("plan", "")
-                old_eur = get_price(old_plan)
-                if old_eur == 0 or "€" not in old_plan:
+                if get_price(old_plan) == 0 or "€" not in old_plan:
                     vip_key = ci.get("vip", "gold")
                     days = ci.get("days", get_days(old_plan))
                     new_plan = get_code_plan(vip_key, days)
-                    new_eur = get_price(new_plan)
-                    if new_eur > 0:
+                    if get_price(new_plan) > 0:
                         ci["plan"] = new_plan
                         codes[c] = ci
                         fixed_codes += 1
                         details += f"CODE {c} - {vip_key} {days}d -> {new_plan}\n"
             if fixed_subs > 0: save_subs(subs)
             if fixed_codes > 0: save_codes(codes)
-            send(chat_id, f"✅ *BACKFILL DONE - ALL VIPs*\n\nFixed Subs: {fixed_subs}\nFixed Codes: {fixed_codes}\n\n{details if details else 'No €0 CODE subs/codes found.'}\n\nRefresh dashboard to see new values.")
+            send(chat_id, f"✅ *BACKFILL v2 DONE - ALL VIPs*\n\nFixed Subs: {fixed_subs}\nFixed Codes: {fixed_codes}\n\n{details if details else 'No €0 CODE subs/codes found.'}\n\nRefresh dashboard to see new values.")
             return
         if text.startswith("/gencode") and is_admin:
             parts = text.split()
