@@ -93,6 +93,30 @@ VIPS = {
     "all": {"name": "🔥 BEST VALUE - ALL 3 PLANS", "desc": "Gold + Single + Classic.", "plans": ["1 Week - €69 (Save €36)", "1 Month - €150 (Save €100)"], "bold": "*ALL 3 PLANS*"},
 }
 
+# --- CODE PRICE MAP - CODE VALUE = PLAN VALUE, ALL VIPs ---
+CODE_PRICE_MAP = {
+    ("gold", 3): "3 Days - €20",
+    ("gold", 7): "1 Week - €40",
+    ("gold", 9): "9 Days - €45",
+    ("gold", 30): "1 Month - €100",
+    ("gold", 70): "70 Days - €180",
+    ("single", 7): "1 Week - €35",
+    ("single", 30): "1 Month - €80",
+    ("classic", 7): "1 Week - €30",
+    ("classic", 30): "1 Month - €70",
+    ("all", 7): "1 Week - €69 (Save €36)",
+    ("all", 30): "1 Month - €150 (Save €100)",
+}
+
+def get_code_plan(vip_key, days):
+    if (vip_key, days) in CODE_PRICE_MAP:
+        return CODE_PRICE_MAP[(vip_key, days)]
+    for p in VIPS[vip_key]["plans"]:
+        if "3 Days" in p and days == 3: return p
+        if "1 Week" in p and days == 7: return p
+        if "1 Month" in p and days == 30: return p
+    return f"{days} Days - €0"
+
 def get_price(plan):
     m = re.search(r"€(\d+)", plan or "")
     return int(m.group(1)) if m else 0
@@ -337,6 +361,8 @@ def gen_code():
 
 def get_days(plan):
     if "3 Days" in plan: return 3
+    if "9 Days" in plan: return 9
+    if "70 Days" in plan: return 70
     if "1 Week" in plan: return 7
     if "1 Month" in plan: return 30
     return 7
@@ -383,7 +409,7 @@ def notify_code_redeemed(code, chat_id, username, info, expiry):
     now_str = datetime.datetime.now().strftime('%d %b %Y - %H:%M')
     exp_str = expiry.strftime('%d %b %Y - %H:%M')
     user_str = f"@{username} (`{chat_id}`)" if username else f"`{chat_id}`"
-    send(ADMIN_ID, f"🎟️ *CODE REDEEMED*\n\n📅 Date: {now_str}\n👤 Client: {user_str}\n🎫 VIP: {vip_name}\n⏳ Duration: {info.get('days')} Days\n📋 Plan: {info.get('plan')}\n🔑 Code: `{code}`\n📅 Expires: {exp_str}")
+    send(ADMIN_ID, f"🎟️ *CODE REDEEMED*\n\n📅 Date: {now_str}\n👤 Client: {user_str}\n🎫 VIP: {vip_name}\n⏳ Duration: {info.get('days')} Days\n📋 Plan: {info.get('plan')}\n💰 Value: €{get_price(info.get('plan',''))}\n🔑 Code: `{code}`\n📅 Expires: {exp_str}")
 
 def auto_approve(chat_id, username=""):
     s = user_state.get(chat_id, {})
@@ -427,24 +453,66 @@ def handle_update(upd):
             tok, err = paypal_get_token_debug()
             if tok: send(chat_id, f"✅ *PayPal CONNECTED!*\nMODE={PAYPAL_MODE}\nAPI={PAYPAL_API}\nToken starts: {tok[:10]}...")
             else: send(chat_id, f"❌ *PayPal FAILED:*\n{err}"); return
+        if text == "/fix_old_codes" and is_admin:
+            subs = load_subs(); codes = load_codes()
+            fixed_subs = 0; fixed_codes = 0; details = ""
+            # 1. Fix already redeemed subs - ALL VIPs
+            for uid, info in list(subs.items()):
+                old_eur = info.get("eur", 0) or 0
+                old_plan = info.get("plan", "")
+                if info.get("source") == "CODE" and (old_eur == 0 or "€" not in old_plan):
+                    vip_key = info.get("vip", "gold")
+                    days = get_days(old_plan)
+                    if days == 7 and "1 Week" not in old_plan and "3 Days" not in old_plan and "1 Month" not in old_plan and "9 Days" not in old_plan and "70 Days" not in old_plan:
+                        for c, ci in codes.items():
+                            if str(ci.get("used_by")) == str(uid):
+                                days = ci.get("days", days)
+                                break
+                    new_plan = get_code_plan(vip_key, days)
+                    new_eur = get_price(new_plan)
+                    if new_eur > 0:
+                        info["plan"] = new_plan
+                        info["eur"] = new_eur
+                        subs[uid] = info
+                        fixed_subs += 1
+                        details += f"SUB @{info.get('username','')} - {vip_key} {days}d -> {new_plan}\n"
+            # 2. Fix unused / old codes still in codes.json - ALL VIPs
+            for c, ci in list(codes.items()):
+                old_plan = ci.get("plan", "")
+                old_eur = get_price(old_plan)
+                if old_eur == 0 or "€" not in old_plan:
+                    vip_key = ci.get("vip", "gold")
+                    days = ci.get("days", get_days(old_plan))
+                    new_plan = get_code_plan(vip_key, days)
+                    new_eur = get_price(new_plan)
+                    if new_eur > 0:
+                        ci["plan"] = new_plan
+                        codes[c] = ci
+                        fixed_codes += 1
+                        details += f"CODE {c} - {vip_key} {days}d -> {new_plan}\n"
+            if fixed_subs > 0: save_subs(subs)
+            if fixed_codes > 0: save_codes(codes)
+            send(chat_id, f"✅ *BACKFILL DONE - ALL VIPs*\n\nFixed Subs: {fixed_subs}\nFixed Codes: {fixed_codes}\n\n{details if details else 'No €0 CODE subs/codes found.'}\n\nRefresh dashboard to see new values.")
+            return
         if text.startswith("/gencode") and is_admin:
             parts = text.split()
-            if len(parts) < 3: send(chat_id, "Usage:\n`/gencode gold 7`\n`/gencode all 30`"); return
+            if len(parts) < 3: send(chat_id, "Usage:\n`/gencode gold 3`\n`/gencode gold 7`\n`/gencode all 30`"); return
             vip_key = parts[1].lower()
             try: days = int(parts[2])
             except: days = 7
             if vip_key not in VIPS: send(chat_id, "❌ VIP must be: gold / single / classic / all"); return
             code = gen_code(); codes = load_codes()
-            codes[code] = {"vip": vip_key, "days": days, "plan": f"{VIPS[vip_key]['name']} - {days} Days (CODE)", "used": False, "used_by": None, "created": datetime.datetime.now().isoformat()}
+            real_plan = get_code_plan(vip_key, days)
+            codes[code] = {"vip": vip_key, "days": days, "plan": real_plan, "used": False, "used_by": None, "created": datetime.datetime.now().isoformat()}
             save_codes(codes)
-            send(chat_id, f"✅ *CODE GENERATED*\n\nCode: `{code}`\nVIP: {VIPS[vip_key]['name']}\nDuration: {days} days\n\n📩 *SEND THIS TO MEMBER:*\n\n👑 *Your Daily98 VIP Code is Ready!*\n\n🎟️ Code: `{code}`\n🎫 VIP: {VIPS[vip_key]['name']}\n⏳ Duration: {days} days\n\n*How to Redeem:*\n1️⃣ Open @daily98\\_payments\\_bot\n2️⃣ Tap /start\n3️⃣ Tap 🎟️ *Redeem Code*\n4️⃣ Paste your code and send\n\n✅ You will get your VIP link instantly!"); return
+            send(chat_id, f"✅ *CODE GENERATED*\n\nCode: `{code}`\nVIP: {VIPS[vip_key]['name']}\nPlan: {real_plan}\nValue: €{get_price(real_plan)}\nDuration: {days} days\n\n📩 *SEND THIS TO MEMBER:*\n\n👑 *Your Daily98 VIP Code is Ready!*\n\n🎟️ Code: `{code}`\n🎫 VIP: {VIPS[vip_key]['name']}\n⏳ Duration: {days} days\n\n*How to Redeem:*\n1️⃣ Open @daily98\\_payments\\_bot\n2️⃣ Tap /start\n3️⃣ Tap 🎟️ *Redeem Code*\n4️⃣ Paste your code and send\n\n✅ You will get your VIP link instantly!"); return
         if text.startswith("/codes") and is_admin:
             codes = load_codes()
             if not codes: send(chat_id, "No codes yet. Use /gencode"); return
             txt = "🎟️ *ALL CODES:*\n\n"
             for c, info in codes.items():
                 status = "✅ USED" if info.get("used") else "🟢 ACTIVE"
-                txt += f"`{c}` - {info['vip']} {info['days']}d - {status}\n"
+                txt += f"`{c}` - {info['vip']} {info['days']}d - {info.get('plan','')} - €{get_price(info.get('plan',''))} - {status}\n"
             send(chat_id, txt); return
         if text == "/start":
             user_state[chat_id] = {"username": username} if username else {}
@@ -612,7 +680,7 @@ def admin_dashboard():
         return "❌ Unauthorized - wrong key", 403
     subs = load_subs(); users = load_users(); codes = load_codes()
     now = datetime.datetime.now()
-    total_users = len(users); total_paid = len(subs); active = 0; expired_soon = 0; revenue = 0; today_paid = 0
+    total_users = len(users); total_paid = len(subs); active = 0; expired_soon = 0; revenue = 0; revenue_cash = 0; revenue_code_value = 0; today_paid = 0
     by_vip = {"gold": 0, "single": 0, "classic": 0, "all": 0}
     by_vip_rev = {"gold": 0, "single": 0, "classic": 0, "all": 0}
     rows = ""
@@ -623,7 +691,12 @@ def admin_dashboard():
         if is_active: active += 1
         if (exp - now).total_seconds() < 86400 and is_active: expired_soon += 1
         eur = info.get("eur") or get_price(info.get("plan",""))
-        revenue += eur; by_vip[info.get("vip","")] = by_vip.get(info.get("vip",""),0)+1; by_vip_rev[info.get("vip","")] = by_vip_rev.get(info.get("vip",""),0)+eur
+        revenue += eur
+        if info.get("source") == "CODE":
+            revenue_code_value += eur
+        else:
+            revenue_cash += eur
+        by_vip[info.get("vip","")] = by_vip.get(info.get("vip",""),0)+1; by_vip_rev[info.get("vip","")] = by_vip_rev.get(info.get("vip",""),0)+eur
         paid_at = info.get("paid_at","")[:10]
         if paid_at == now.strftime("%Y-%m-%d"): today_paid += 1
         uname = info.get("username","")
@@ -642,7 +715,9 @@ def admin_dashboard():
     <div class='card'>Expiring in 24h<br><b>{expired_soon}</b></div>
     <div class='card'>Never Paid<br><b>{never_paid}</b></div>
     <div class='card'>Conversion<br><b>{conv}%</b></div>
-    <div class='card'>Total Revenue<br><b>€{revenue}</b></div>
+    <div class='card'>Total Cash Revenue<br><b>€{revenue_cash}</b></div>
+    <div class='card'>Code Value Issued<br><b>€{revenue_code_value}</b></div>
+    <div class='card'>Total Value (Cash + Codes)<br><b>€{revenue}</b></div>
     <div class='card'>Paid Today<br><b>{today_paid}</b></div>
     </div>
     <h2>💰 Revenue by Plan</h2>
