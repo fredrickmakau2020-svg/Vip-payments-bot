@@ -695,9 +695,12 @@ def home(): return "Bot is running!"
 def admin_dashboard():
     if request.args.get("key") != DASH_KEY:
         return "❌ Unauthorized - wrong key", 403
-    subs = load_subs(); users = load_users(); codes = load_codes()
+    subs = load_subs(); users = load_users(); codes = load_codes(); churned = load_churned()
     now = datetime.datetime.now()
-    total_users = len(users); total_paid = len(subs); active = 0; expired_soon = 0; revenue = 0; revenue_cash = 0; revenue_code_value = 0; today_paid = 0
+    total_users = len(users)
+    paid_ids = set(str(uid) for uid in subs.keys()) | set(str(c.get("chat_id")) for c in churned if c.get("chat_id"))
+    total_paid = len(paid_ids)
+    active = 0; expired_soon = 0; revenue = 0; revenue_cash = 0; revenue_code_value = 0; today_paid = 0
     by_vip = {"gold": 0, "single": 0, "classic": 0, "all": 0}
     by_vip_rev = {"gold": 0, "single": 0, "classic": 0, "all": 0}
     rows = ""
@@ -719,9 +722,17 @@ def admin_dashboard():
         uname = info.get("username","")
         status = "🟢 ACTIVE" if is_active else "🔴 EXPIRED"
         rows += f"<tr><td>@{uname}</td><td>{uid}</td><td>{info.get('vip','')}</td><td>{info.get('plan','')}</td><td>€{eur}</td><td>{paid_at}</td><td>{exp.strftime('%d %b %Y')}</td><td>{status}</td><td>{info.get('source','')}</td></tr>"
-    never_paid = total_users - total_paid
+    for c in churned:
+        eur = c.get("eur") or get_price(c.get("plan",""))
+        revenue += eur
+        if c.get("source") == "CODE":
+            revenue_code_value += eur
+        else:
+            revenue_cash += eur
+        by_vip[c.get("vip","")] = by_vip.get(c.get("vip",""),0)+1; by_vip_rev[c.get("vip","")] = by_vip_rev.get(c.get("vip",""),0)+eur
+        if str(c.get("paid_at",""))[:10] == now.strftime("%Y-%m-%d"): today_paid += 1
+    never_paid = max(total_users - total_paid, 0)
     conv = round((total_paid/total_users*100) if total_users else 0, 1)
-    churned = load_churned()
     this_month = now.strftime("%Y-%m")
     last_month = (now.replace(day=1) - datetime.timedelta(days=1)).strftime("%Y-%m")
     churn_this = [c for c in churned if c.get("month") == this_month]
@@ -737,13 +748,13 @@ def admin_dashboard():
     <body><h1>👑 Daily98 - Admin Dashboard</h1><p>Updated: {now.strftime('%d %b %Y %H:%M')} | <a href='/admin?key={DASH_KEY}' style='color:#FFD700'>Refresh</a></p>
     <div class='cards'>
     <div class='card'>Total Started Bot<br><b>{total_users}</b></div>
-    <div class='card'>Total Paid (All Time)<br><b>{total_paid}</b></div>
+    <div class='card'>Total Paid (All Time)<br><b>{total_paid}</b><br>{active} active + {len(churned)} churned</div>
     <div class='card'>Active VIP Now<br><b>{active}</b></div>
     <div class='card'>Expiring in 24h<br><b>{expired_soon}</b></div>
     <div class='card'>Never Paid<br><b>{never_paid}</b></div>
     <div class='card'>Conversion<br><b>{conv}%</b></div>
-    <div class='card'>Total Cash Revenue<br><b>€{revenue_cash}</b></div>
-    <div class='card'>Code Value Issued<br><b>€{revenue_code_value}</b></div>
+    <div class='card'>Total Cash Revenue (All Time)<br><b>€{revenue_cash}</b></div>
+    <div class='card'>Code Value Issued (All Time)<br><b>€{revenue_code_value}</b></div>
     <div class='card'>Total Value (Cash + Codes)<br><b>€{revenue}</b></div>
     <div class='card'>Paid Today<br><b>{today_paid}</b></div>
     <div class='card'>🔴 Churned This Month ({this_month})<br><b>{len(churn_this)}</b><br>€{churn_value_this} lost</div>
@@ -751,14 +762,14 @@ def admin_dashboard():
     <div class='card'>Total Churned<br><b>{len(churned)}</b></div>
     <div class='card'>Churn Rate This Month<br><b>{churn_rate}%</b></div>
     </div>
-    <h2>💰 Revenue by Plan</h2>
+    <h2>💰 Revenue by Plan (All Time)</h2>
     <div class='cards'>
     <div class='card'>🥇 GOLD<br><b>{by_vip.get('gold',0)} clients</b><br>€{by_vip_rev.get('gold',0)}</div>
     <div class='card'>🥈 SINGLE<br><b>{by_vip.get('single',0)} clients</b><br>€{by_vip_rev.get('single',0)}</div>
     <div class='card'>🥉 CLASSIC<br><b>{by_vip.get('classic',0)} clients</b><br>€{by_vip_rev.get('classic',0)}</div>
     <div class='card'>🔥 ALL 3<br><b>{by_vip.get('all',0)} clients</b><br>€{by_vip_rev.get('all',0)}</div>
     </div>
-    <h2>📋 All Paid Clients</h2>
+    <h2>📋 Active Paid Clients</h2>
     <input id='s' placeholder='Search username / ID / plan...' onkeyup="let q=this.value.toLowerCase();document.querySelectorAll('tbody tr').forEach(r=>r.style.display=r.innerText.toLowerCase().includes(q)?'':'none')">
     <table><thead><tr><th>Username</th><th>Chat ID</th><th>VIP</th><th>Plan</th><th>Paid €</th><th>Paid Date</th><th>Expiry</th><th>Status</th><th>Source</th></tr></thead><tbody>{rows}</tbody></table>
     <h2>🔴 Churned Members (Auto Monthly)</h2>
