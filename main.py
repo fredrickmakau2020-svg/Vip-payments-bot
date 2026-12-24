@@ -338,6 +338,23 @@ def save_subs(d):
         with open("subs.json","w") as f: json.dump(d,f)
     except Exception as e: print("Save error", e)
 
+def load_churned():
+    try:
+        if REDIS_URL and REDIS_TOKEN:
+            r = requests.get(f"{REDIS_URL}/get/churned", headers={"Authorization": f"Bearer {REDIS_TOKEN}"}, timeout=5).json()
+            if r.get("result"): return json.loads(r["result"])
+            return []
+        with open("churned.json") as f: return json.load(f)
+    except: return []
+
+def save_churned(d):
+    try:
+        if REDIS_URL and REDIS_TOKEN:
+            val = urllib.parse.quote(json.dumps(d))
+            requests.post(f"{REDIS_URL}/set/churned/{val}", headers={"Authorization": f"Bearer {REDIS_TOKEN}"}, timeout=5); return
+        with open("churned.json","w") as f: json.dump(d,f)
+    except Exception as e: print("Save churned error", e)
+
 def load_codes():
     try:
         if REDIS_URL and REDIS_TOKEN:
@@ -660,6 +677,9 @@ def checker():
                 if now > exp:
                     for gid in info.get("groups",[]):
                         api("banChatMember", {"chat_id": int(gid), "user_id": int(uid)}); api("unbanChatMember", {"chat_id": int(gid), "user_id": int(uid)})
+                    churned = load_churned()
+                    churned.append({"chat_id": uid, "username": info.get("username",""), "vip": info.get("vip",""), "plan": info.get("plan",""), "eur": info.get("eur") or get_price(info.get("plan","")), "paid_at": info.get("paid_at",""), "expiry": info.get("expiry",""), "churned_at": now.isoformat(), "month": now.strftime("%Y-%m"), "source": info.get("source","")})
+                    save_churned(churned)
                     send(int(uid), "❌ Your VIP has expired and you've been removed. Message admin to renew.\n\n👇 Click /start to view menu")
                     send(ADMIN_ID, f"❌ *VIP REMOVED*\n👤 Client: {client_str}\n🎫 VIP: {vip_name}\n📋 Plan: {info.get('plan')}\nExpired and removed from VIP.")
                     del subs[uid]; changed = True
@@ -701,6 +721,16 @@ def admin_dashboard():
         rows += f"<tr><td>@{uname}</td><td>{uid}</td><td>{info.get('vip','')}</td><td>{info.get('plan','')}</td><td>€{eur}</td><td>{paid_at}</td><td>{exp.strftime('%d %b %Y')}</td><td>{status}</td><td>{info.get('source','')}</td></tr>"
     never_paid = total_users - total_paid
     conv = round((total_paid/total_users*100) if total_users else 0, 1)
+    churned = load_churned()
+    this_month = now.strftime("%Y-%m")
+    last_month = (now.replace(day=1) - datetime.timedelta(days=1)).strftime("%Y-%m")
+    churn_this = [c for c in churned if c.get("month") == this_month]
+    churn_last = [c for c in churned if c.get("month") == last_month]
+    churn_value_this = sum(c.get("eur",0) or 0 for c in churn_this)
+    churn_rate = round((len(churn_this) / (active + len(churn_this)) * 100) if (active + len(churn_this)) else 0, 1)
+    churn_rows = ""
+    for c in sorted(churned, key=lambda x: x.get("churned_at",""), reverse=True):
+        churn_rows += f"<tr><td>@{c.get('username','')}</td><td>{c.get('chat_id','')}</td><td>{c.get('vip','')}</td><td>{c.get('plan','')}</td><td>€{c.get('eur',0)}</td><td>{c.get('month','')}</td><td>{str(c.get('churned_at',''))[:10]}</td></tr>"
     html = f"""
     <html><head><title>Daily98 Admin Dashboard</title><meta name='viewport' content='width=device-width, initial-scale=1'>
     <style>body{{font-family:Arial;background:#111;color:#fff;padding:20px}}h1{{color:#FFD700}}.cards{{display:flex;gap:12px;flex-wrap:wrap}}.card{{background:#222;padding:16px;border-radius:12px;min-width:160px}} .card b{{font-size:28px;color:#FFD700}} table{{width:100%;border-collapse:collapse;margin-top:20px;background:#222}} th,td{{padding:10px;border-bottom:1px solid #444;text-align:left;font-size:13px}} th{{color:#FFD700}} input{{padding:8px;width:300px;border-radius:8px;border:0}} </style></head>
@@ -716,6 +746,10 @@ def admin_dashboard():
     <div class='card'>Code Value Issued<br><b>€{revenue_code_value}</b></div>
     <div class='card'>Total Value (Cash + Codes)<br><b>€{revenue}</b></div>
     <div class='card'>Paid Today<br><b>{today_paid}</b></div>
+    <div class='card'>🔴 Churned This Month ({this_month})<br><b>{len(churn_this)}</b><br>€{churn_value_this} lost</div>
+    <div class='card'>Churned Last Month ({last_month})<br><b>{len(churn_last)}</b></div>
+    <div class='card'>Total Churned<br><b>{len(churned)}</b></div>
+    <div class='card'>Churn Rate This Month<br><b>{churn_rate}%</b></div>
     </div>
     <h2>💰 Revenue by Plan</h2>
     <div class='cards'>
@@ -727,6 +761,8 @@ def admin_dashboard():
     <h2>📋 All Paid Clients</h2>
     <input id='s' placeholder='Search username / ID / plan...' onkeyup="let q=this.value.toLowerCase();document.querySelectorAll('tbody tr').forEach(r=>r.style.display=r.innerText.toLowerCase().includes(q)?'':'none')">
     <table><thead><tr><th>Username</th><th>Chat ID</th><th>VIP</th><th>Plan</th><th>Paid €</th><th>Paid Date</th><th>Expiry</th><th>Status</th><th>Source</th></tr></thead><tbody>{rows}</tbody></table>
+    <h2>🔴 Churned Members (Auto Monthly)</h2>
+    <table><thead><tr><th>Username</th><th>Chat ID</th><th>VIP</th><th>Plan</th><th>Value €</th><th>Month</th><th>Churned Date</th></tr></thead><tbody>{churn_rows}</tbody></table>
     </body></html>
     """
     return html
