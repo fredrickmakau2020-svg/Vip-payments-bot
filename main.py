@@ -393,17 +393,63 @@ def format_client(info, chat_id):
     return f"`{chat_id}`"
 
 def verify_usdt(tx_hash, min_amount_usdt):
+    tx_hash = (tx_hash or "").strip().lower()
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Accept": "application/json"}
+    # 1) TRONGRID official
     try:
-        url = f"https://apilist.tronscanapi.com/api/transaction-info?hash={tx_hash}"
-        r = requests.get(url, timeout=10).json()
-        if r.get("contractRet") != "SUCCESS": return False, "Transaction not confirmed yet"
-        for t in r.get("tokenTransferInfo", []):
-            if t.get("to_address") == USDT and t.get("tokenAbbr") == "USDT":
+        r = requests.get(f"https://api.trongrid.io/v1/transactions/{tx_hash}/events", headers=headers, timeout=15)
+        print("TronGrid status:", r.status_code, r.text[:500], flush=True)
+        if r.status_code == 200:
+            events = r.json().get("data", [])
+            for e in events:
+                if e.get("contract_address") != "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t": continue
+                if e.get("event_name") != "Transfer": continue
+                result = e.get("result", {})
+                amount = int(result.get("value", 0)) / 1000000
+                print(f"USDT event to={result.get('to')} amount={amount}", flush=True)
+                if amount < min_amount_usdt - 1:
+                    return False, f"Amount too low: got {amount} USDT, need {min_amount_usdt} USDT"
+                # strict destination check via Tronscan
+                try:
+                    r2 = requests.get(f"https://apilist.tronscanapi.com/api/transaction-info?hash={tx_hash}", headers=headers, timeout=15)
+                    print("Tronscan status:", r2.status_code, r2.text[:500], flush=True)
+                    if r2.status_code == 200:
+                        j = r2.json()
+                        transfers = j.get("tokenTransferInfo", []) or j.get("trc20TransferInfo", [])
+                        for t in transfers:
+                            if t.get("to_address") == USDT:
+                                amt2 = int(t.get("amount", 0)) / 1000000
+                                if amt2 >= min_amount_usdt - 1:
+                                    return True, f"Verified {amt2} USDT"
+                        if transfers:
+                            return False, "No USDT sent to our wallet in this TX"
+                except Exception as ex:
+                    print("Tronscan check error", ex, flush=True)
+                return True, f"Verified {amount} USDT (TronGrid)"
+            if events:
+                return False, "No USDT transfer in this TX"
+    except Exception as e:
+        print("TronGrid verify error", e, flush=True)
+    # 2) TRONSCAN fallback
+    try:
+        r = requests.get(f"https://apilist.tronscanapi.com/api/transaction-info?hash={tx_hash}", headers=headers, timeout=15)
+        print("Tronscan fallback:", r.status_code, r.text[:500], flush=True)
+        if r.status_code != 200:
+            return False, f"Blockchain API error {r.status_code}, contact Admin @daily98admin"
+        j = r.json()
+        if j.get("contractRet") not in ("SUCCESS", None) and not j.get("confirmed"):
+            return False, "Transaction not confirmed yet, wait 1 minute and resend hash"
+        transfers = j.get("tokenTransferInfo", []) or j.get("trc20TransferInfo", [])
+        for t in transfers:
+            if t.get("to_address") == USDT and t.get("tokenAbbr", "USDT") == "USDT":
                 amount = int(t.get("amount", 0)) / 1000000
-                if amount >= min_amount_usdt - 1: return True, f"Verified {amount} USDT"
-                else: return False, f"Amount too low: got {amount} USDT, need {min_amount_usdt} USDT"
+                if amount >= min_amount_usdt - 1:
+                    return True, f"Verified {amount} USDT"
+                return False, f"Amount too low: got {amount} USDT, need {min_amount_usdt} USDT"
         return False, "No USDT sent to our wallet in this TX"
-    except Exception as e: print("Verify error", e); return False, "Could not check blockchain, try again"
+    except Exception as e:
+        print("Verify error", e, flush=True)
+        return False, f"Could not check blockchain: {e}"
 
 def grant_vip(chat_id, vip_key, plan, days, source="CODE", username=""):
     expiry = datetime.datetime.now() + datetime.timedelta(days=days)
@@ -654,13 +700,13 @@ def handle_update(upd):
             tid = int(data.split("_")[1]); send(tid, "❌ Payment not confirmed. Please contact admin.\n\n👇 Click /start to view menu"); edit(chat_id, msg_id, "❌ Declined!")
 
 def poll():
-    offset = 0; print("Bot polling started...")
+    offset = 0; print("Bot polling started...", flush=True)
     while True:
         try:
             r = requests.get(f"{BASE}/getUpdates", params={"offset": offset, "timeout": 30}, timeout=35).json()
             for upd in r.get("result", []):
                 offset = upd["update_id"] + 1; handle_update(upd)
-        except Exception as e: print("Poll error", e); time.sleep(3)
+        except Exception as e: print("Poll error", e, flush=True); time.sleep(3)
 
 def checker():
     while True:
@@ -684,7 +730,7 @@ def checker():
                     send(ADMIN_ID, f"❌ *VIP REMOVED*\n👤 Client: {client_str}\n🎫 VIP: {vip_name}\n📋 Plan: {info.get('plan')}\nExpired and removed from VIP.")
                     del subs[uid]; changed = True
             if changed: save_subs(subs)
-        except Exception as e: print("Checker error", e)
+        except Exception as e: print("Checker error", e, flush=True)
         time.sleep(300)
 
 app = Flask(__name__)
@@ -802,7 +848,7 @@ def paypal_webhook():
             send(ADMIN_ID, f"🤖 *PAYPAL AUTO-APPROVED*\nUser: @{target.get('username','')} ({chat_id})\nPlan: {plan}\nAmount: ${target.get('usd')} / €{target.get('eur')}\nEvent: {event}")
             if target_key: del pending[target_key]; save_pending(pending)
         return "OK", 200
-    except Exception as e: print("PayPal webhook error", e); return "OK", 200
+    except Exception as e: print("PayPal webhook error", e, flush=True); return "OK", 200
 
 if __name__ == "__main__":
     threading.Thread(target=poll, daemon=True).start()
