@@ -24,15 +24,15 @@ ADMIN_USERNAME = "daily98admin"
 ARCHIVES_LINK = "https://t.me/daily98viparchive"
 
 CARD_LINKS = {
-    ("gold", 0): "https://premiumpay.pro/o/gold_vip_3_days_ddcf87",
-    ("gold", 1): "https://premiumpay.pro/o/gold_vip_1_week_546169",
-    ("gold", 2): "https://premiumpay.pro/o/gold_vip_1_month_7bec25",
-    ("single", 0): "https://premiumpay.pro/o/value_single_vip_1_week_35eur_d0f633",
-    ("single", 1): "https://premiumpay.pro/o/value_single_vip_1_month_80eur_2d655b",
-    ("classic", 0): "https://premiumpay.pro/o/classic_vip_1_week_82cf78",
-    ("classic", 1): "https://premiumpay.pro/o/classic_vip_1_month_3b16be",
-    ("all", 0): "https://premiumpay.pro/o/all_vip_1_week_3a1055",
-    ("all", 1): "https://premiumpay.pro/o/all_vip_1_month_e029ef",
+    ("gold", 0): "https://premiumpay.pro/o/gold_vip_3_days_00360d",
+    ("gold", 1): "https://premiumpay.pro/o/gold_vip_1_week_cf3131",
+    ("gold", 2): "https://premiumpay.pro/o/gold_vip_1_month_73f63e",
+    ("single", 0): "https://premiumpay.pro/o/value_single_bet_of_the_day_1_week_f64406",
+    ("single", 1): "https://premiumpay.pro/o/value_single_bet_of_the_day_1_month_bcf78b",
+    ("classic", 0): "https://premiumpay.pro/o/classic_vip_1_week_e843f8",
+    ("classic", 1): "https://premiumpay.pro/o/classic_vip_1_month_7a0eed",
+    ("all", 0): "https://premiumpay.pro/o/all_vip_1_week_5abfb2",
+    ("all", 1): "https://premiumpay.pro/o/all_vip_1_month_87e142",
 }
 
 WELCOME = """👑 *WELCOME TO DAILY98 VIP* 👑
@@ -249,7 +249,7 @@ def plans_keyboard(vip_key):
 
 def pay_keyboard(vip_key="gold", plan_idx=0):
     kb = []; card_url = CARD_LINKS.get((vip_key, plan_idx)); plan = VIPS[vip_key]["plans"][plan_idx]
-    if card_url: kb.append([{"text": f"💳 Pay by Card - {plan} (Visa / Mastercard)", "url": card_url}])
+    if card_url: kb.append([{"text": "💳 Pay By Card / Apple Pay / Gpay / Ideal", "url": card_url}])
     usdt_price, rate, usd = get_usdt_price(plan)
     kb += [
         [{"text": f"💎 Crypto USDT (Auto) - {usdt_price} USDT (${usd})", "callback_data": "pay_usdt"}],
