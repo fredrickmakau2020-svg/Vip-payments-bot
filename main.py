@@ -44,6 +44,18 @@ The home of Banker Tickets & High-Value Singles.
 🥉 *CLASSIC VIP* - NBA, MLB & NHL
 🔥 *ALL 3* - Best Value, Save up to $100
 
+*What VIPs Get:*
+✅ Full H2H Analysis
+✅ Injury & Lineup Updates
+✅ Team Form & Stats Breakdown
+✅ Odds Movement Tracking
+✅ Banker Ticket With Reasoning
+✅ Value Single Of The Day
+✅ USA Sports - NBA, NFL, MLB & NHL
+✅ Early Access Before Odds Drop
+✅ Daily Results & Bankroll Management
+✅ VIP Support & Renewal Reminders
+
 No free tips. No guesses. Only premium analysis.
 
 👇 Choose your VIP Plan below to get started:"""
@@ -228,8 +240,6 @@ def vip_keyboard():
         [{"text": f"🔵 {VIPS['single']['name']}", "callback_data": "vip_single"}],
         [{"text": f"🟢 {VIPS['classic']['name']}", "callback_data": "vip_classic"}],
         [{"text": f"🟤 {VIPS['all']['name']}", "callback_data": "vip_all"}],
-        [{"text": "🎟️ I Have A Code - Redeem Access", "callback_data": "redeem"}],
-        [{"text": "🆘 Contact Support - Chat Admin Directly", "url": f"https://t.me/{ADMIN_USERNAME}"}],
         [{"text": "📚 VIP Archives - Past Wins & Proof", "callback_data": "archives"}],
     ]
 
