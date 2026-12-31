@@ -20,6 +20,10 @@ USDT = "TSjpdAzgZEzqpP3BRmqtjDMZVxr2fq2SsF"
 WU_NAME = "Fredrick Muthemba Makau"
 WU_COUNTRY = "Kenya - Nairobi"
 WU_CONTACT = "+254732065233"
+NGN_RATE = 1388
+NGN_BANK = "9 Payment Service bank (9PSB)"
+NGN_ACCOUNT = "6515602300"
+NGN_NAME = "Duru Anthony FLW"
 ADMIN_USERNAME = "daily98admin"
 ARCHIVES_LINK = "https://t.me/daily98viparchive"
 
@@ -114,6 +118,13 @@ def get_code_plan(vip_key, days):
 def get_price(plan):
     m = re.search(r"[$€](\d+)", plan or "")
     return int(m.group(1)) if m else 0
+
+def usd_to_ngn(usd):
+    return round(usd * NGN_RATE / 1000) * 1000
+
+def ngn_text(plan):
+    usd = get_price(plan)
+    return f"🇳🇬 *NIGERIA BANK TRANSFER*\n\n💰 *SEND EXACTLY: ₦{usd_to_ngn(usd):,}*\nPlan: {plan}\nRate: $1 = ₦{NGN_RATE:,}\nSo ${usd} = ₦{usd_to_ngn(usd):,}\n\n🏦 Bank: {NGN_BANK}\n🔢 Account: `{NGN_ACCOUNT}`\n👤 Name: {NGN_NAME}\n\n✅ Make payment from any Bank or Mobile Money\n📸 After paying, send screenshot here.\n\n👇 Click /start to view menu"
 
 def get_usdt_price(plan):
     usd = get_price(plan)
@@ -257,6 +268,7 @@ def pay_keyboard(vip_key="gold", plan_idx=0):
         [{"text": "💳 Skrill", "callback_data": "pay_skrill"}],
         [{"text": "🏦 Bank Transfer", "callback_data": "pay_bank"}],
         [{"text": "📱 Mobile Money", "callback_data": "pay_mobile"}],
+        [{"text": f"🇳🇬 Nigeria Bank Transfer - ₦{usd_to_ngn(usd):,}", "callback_data": "pay_ngn"}],
         [{"text": "🌍 Western Union / MoneyGram", "callback_data": "pay_wu"}],
         [{"text": "⬅️ Back", "callback_data": f"back_plans_{vip_key}"}],
     ]; return kb
@@ -299,7 +311,6 @@ user_state = {}
 def grant_vip(chat_id, vip_key, plan, days, source="CODE", username="", paid_usd=None):
     expiry = datetime.datetime.now() + datetime.timedelta(days=days)
     subs = load_subs()
-    # FIX: one record per client + per VIP, so Gold + Classic don't overwrite each other
     old = subs.get(f"{chat_id}_{vip_key}", {}) or subs.get(str(chat_id), {})
     final_username = username or old.get("username", "") or user_state.get(chat_id, {}).get("username", "")
     amount_usd = paid_usd if paid_usd is not None else get_price(plan)
@@ -375,7 +386,6 @@ def handle_update(upd):
             tid, vip_key, days, paid = int(p[1]), p[2].lower(), int(p[3]), int(p[4])
             if vip_key not in VIPS: send(chat_id, "❌ VIP must be: gold / single / classic / all"); return
             plan = get_code_plan(vip_key, 3 if vip_key == "gold" else days)
-            # keep original plan label for revenue, expiry uses days_left
             grant_vip(tid, vip_key, plan, days, "RESTORE", paid_usd=paid)
             send(chat_id, f"✅ Restored {tid} - {vip_key} - {days} days left - ${paid}"); return
         if text.startswith("/gencode") and is_admin:
@@ -439,11 +449,12 @@ def handle_update(upd):
             if not s.get("vip") or not s.get("plan") or not s.get("payment"):
                 send_with_bottom_menu(chat_id, "👋 Hi! Welcome to Daily98 👑\n\n👇 Click /start to view menu\n\nThen tap 📋 Plans to choose your VIP plan.\n\nContact Admin @daily98admin"); return
             pay_method = s.get("payment", ""); caption = msg.get("caption", "") or ""
-            if pay_method in ["skrill", "bank", "mobile", "wu"] and not has_photo and not has_doc and len(text) < 5:
+            if pay_method in ["skrill", "bank", "mobile", "wu", "ngn"] and not has_photo and not has_doc and len(text) < 5:
                 send(chat_id, "📸 Please send screenshot / payment code here 👇"); return
             vip = VIPS.get(s.get("vip", ""), {})
             api("forwardMessage", {"chat_id": ADMIN_ID, "from_chat_id": chat_id, "message_id": msg["message_id"]})
-            send(ADMIN_ID, f"💰 *NEW PAYMENT*\nUser: @{username} ({chat_id})\nVIP: {vip.get('name','Unknown')}\nPlan: {s.get('plan')}\n💵 ${get_price(s.get('plan',''))} USD\nMethod: {s.get('payment')}\nProof: {caption or text}", approve_keyboard(chat_id))
+            extra = f"\n🇳🇬 ₦{usd_to_ngn(get_price(s.get('plan',''))):,}" if pay_method == "ngn" else ""
+            send(ADMIN_ID, f"💰 *NEW PAYMENT*\nUser: @{username} ({chat_id})\nVIP: {vip.get('name','Unknown')}\nPlan: {s.get('plan')}\n💵 ${get_price(s.get('plan',''))} USD{extra}\nMethod: {s.get('payment')}\nProof: {caption or text}", approve_keyboard(chat_id))
             send(chat_id, "📩 Proof received! Admin will approve you shortly.\n\n👇 Click /start to view menu")
     if "callback_query" in upd:
         cb = upd["callback_query"]; chat_id = cb["message"]["chat"]["id"]; msg_id = cb["message"]["message_id"]; data = cb["data"]; username_cb = cb["from"].get("username", "")
@@ -477,6 +488,8 @@ def handle_update(upd):
             vip_key = user_state.get(chat_id, {}).get("vip", "gold"); plan_idx = user_state.get(chat_id, {}).get("plan_idx", 0); plan = user_state.get(chat_id, {}).get("plan", "")
             if pay_key == "usdt":
                 send_qr(chat_id, f"{usdt_text(plan)}\n\n👇 *Now send BOTH: Screenshot + TXID*", [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
+            elif pay_key == "ngn":
+                edit(chat_id, msg_id, ngn_text(plan), [[{"text": "⬅️ Back to Payment Methods", "callback_data": f"back_to_pay_{vip_key}_{plan_idx}"}]])
             elif pay_key == "paypal":
                 res = paypal_create_invoice(chat_id, vip_key, plan_idx, username=username_cb)
                 if not res.get("approve_url"):
@@ -520,7 +533,6 @@ def checker():
                 if not info.get("reminded") and 0 < seconds_left < 86400:
                     send(int(real_id), f"⏰ *Reminder:* Your {vip_name} expires *TOMORROW* ({exp.strftime('%d %b %Y')}). Renew now!\n\n👇 Click /start"); info["reminded"] = True; changed = True
                 if now > exp:
-                    # Only kick if no other active record covers same channel
                     other_groups = set()
                     for k2, v2 in subs.items():
                         if k2 != uid and str(v2.get("chat_id") or k2.split("_")[0]) == real_id:
