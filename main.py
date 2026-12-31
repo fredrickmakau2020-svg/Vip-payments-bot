@@ -24,15 +24,15 @@ ADMIN_USERNAME = "daily98admin"
 ARCHIVES_LINK = "https://t.me/daily98viparchive"
 
 CARD_LINKS = {
-    ("gold", 0): "https://premiumpay.pro/o/gold_vip_3_days_00360d",
-    ("gold", 1): "https://premiumpay.pro/o/gold_vip_1_week_cf3131",
-    ("gold", 2): "https://premiumpay.pro/o/gold_vip_1_month_73f63e",
-    ("single", 0): "https://premiumpay.pro/o/value_single_bet_of_the_day_1_week_f64406",
-    ("single", 1): "https://premiumpay.pro/o/value_single_bet_of_the_day_1_month_bcf78b",
-    ("classic", 0): "https://premiumpay.pro/o/classic_vip_1_week_e843f8",
-    ("classic", 1): "https://premiumpay.pro/o/classic_vip_1_month_7a0eed",
-    ("all", 0): "https://premiumpay.pro/o/all_vip_1_week_5abfb2",
-    ("all", 1): "https://premiumpay.pro/o/all_vip_1_month_87e142",
+    ("gold", 0): "https://premiumpay.pro/o/gold_vip_3_days_ddcf87",
+    ("gold", 1): "https://premiumpay.pro/o/gold_vip_1_week_546169",
+    ("gold", 2): "https://premiumpay.pro/o/gold_vip_1_month_7bec25",
+    ("single", 0): "https://premiumpay.pro/o/value_single_vip_1_week_35eur_d0f633",
+    ("single", 1): "https://premiumpay.pro/o/value_single_vip_1_month_80eur_2d655b",
+    ("classic", 0): "https://premiumpay.pro/o/classic_vip_1_week_82cf78",
+    ("classic", 1): "https://premiumpay.pro/o/classic_vip_1_month_3b16be",
+    ("all", 0): "https://premiumpay.pro/o/all_vip_1_week_3a1055",
+    ("all", 1): "https://premiumpay.pro/o/all_vip_1_month_e029ef",
 }
 
 WELCOME = """👑 *WELCOME TO DAILY98 VIP* 👑
@@ -249,7 +249,7 @@ def plans_keyboard(vip_key):
 
 def pay_keyboard(vip_key="gold", plan_idx=0):
     kb = []; card_url = CARD_LINKS.get((vip_key, plan_idx)); plan = VIPS[vip_key]["plans"][plan_idx]
-    if card_url: kb.append([{"text": "💳 Pay By Card / Apple Pay / Gpay / Ideal", "url": card_url}])
+    if card_url: kb.append([{"text": f"💳 Pay by Card - {plan} (Visa / Mastercard)", "url": card_url}])
     usdt_price, rate, usd = get_usdt_price(plan)
     kb += [
         [{"text": f"💎 Crypto USDT (Auto) - {usdt_price} USDT (${usd})", "callback_data": "pay_usdt"}],
@@ -299,9 +299,11 @@ user_state = {}
 def grant_vip(chat_id, vip_key, plan, days, source="CODE", username="", paid_usd=None):
     expiry = datetime.datetime.now() + datetime.timedelta(days=days)
     subs = load_subs()
-    final_username = username or subs.get(str(chat_id), {}).get("username", "") or user_state.get(chat_id, {}).get("username", "")
+    # FIX: one record per client + per VIP, so Gold + Classic don't overwrite each other
+    old = subs.get(f"{chat_id}_{vip_key}", {}) or subs.get(str(chat_id), {})
+    final_username = username or old.get("username", "") or user_state.get(chat_id, {}).get("username", "")
     amount_usd = paid_usd if paid_usd is not None else get_price(plan)
-    subs[str(chat_id)] = {"vip": vip_key, "plan": plan, "expiry": expiry.isoformat(), "reminded": False, "notified_30min": False, "username": final_username, "groups": get_groups_for_vip(vip_key), "paid_at": datetime.datetime.now().isoformat(), "source": source, "eur": amount_usd, "usd": amount_usd}
+    subs[f"{chat_id}_{vip_key}"] = {"chat_id": str(chat_id), "vip": vip_key, "plan": plan, "expiry": expiry.isoformat(), "reminded": False, "notified_30min": False, "username": final_username, "groups": get_groups_for_vip(vip_key), "paid_at": datetime.datetime.now().isoformat(), "source": source, "eur": amount_usd, "usd": amount_usd}
     save_subs(subs)
     links_text = ""
     for gid in get_groups_for_vip(vip_key):
@@ -323,10 +325,16 @@ def auto_approve(chat_id, username=""):
     send(ADMIN_ID, f"🤖 *AUTO-APPROVED USDT*\nUser: @{username} ({chat_id})\nPlan: {plan}\n💵 ${get_price(plan)} USD\nTX: {s.get('usdt_tx','')}")
 
 def show_status(chat_id):
-    subs = load_subs(); info = subs.get(str(chat_id))
-    if not info: send(chat_id, "📊 *YOUR STATUS*\n\n❌ You are not in VIP yet.\n\nTap 📋 Plans to join.\n\n👇 Click /start to view menu"); return
-    exp = datetime.datetime.fromisoformat(info["expiry"]); left = (exp - datetime.datetime.now()).days
-    send(chat_id, f"📊 *YOUR STATUS*\n\n✅ Active VIP\nPlan: *{info['plan']}*\nExpires: *{exp.strftime('%d %b %Y')}*\nDays Left: *{left} days*\n\nTap 📋 Plans to renew.\n\n👇 Click /start to view menu")
+    subs = load_subs()
+    mine = [v for k, v in subs.items() if k == str(chat_id) or k.startswith(f"{chat_id}_")]
+    if not mine:
+        send(chat_id, "📊 *YOUR STATUS*\n\n❌ You are not in VIP yet.\n\nTap 📋 Plans to join.\n\n👇 Click /start to view menu"); return
+    txt = "📊 *YOUR STATUS*\n"
+    for info in mine:
+        exp = datetime.datetime.fromisoformat(info["expiry"]); left = (exp - datetime.datetime.now()).days
+        txt += f"\n✅ {VIPS.get(info.get('vip',''),{}).get('name', info.get('vip'))}\nPlan: *{info['plan']}*\nExpires: *{exp.strftime('%d %b %Y')}* ({left} days left)\n"
+    txt += "\nTap 📋 Plans to renew.\n\n👇 Click /start to view menu"
+    send(chat_id, txt)
 
 def redeem_code(chat_id, code, username):
     codes = load_codes(); info = codes.get(code)
@@ -361,6 +369,15 @@ def handle_update(upd):
         if text == "/paypal_test" and is_admin:
             tok, err = paypal_get_token_debug()
             send(chat_id, f"✅ *PayPal CONNECTED!*\nMODE={PAYPAL_MODE}" if tok else f"❌ *PayPal FAILED:*\n{err}"); return
+        if text.startswith("/restore") and is_admin:
+            p = text.split()
+            if len(p) < 5: send(chat_id, "Usage: `/restore 6050334987 gold 2 20`\nchat_id vip days_left cash_paid"); return
+            tid, vip_key, days, paid = int(p[1]), p[2].lower(), int(p[3]), int(p[4])
+            if vip_key not in VIPS: send(chat_id, "❌ VIP must be: gold / single / classic / all"); return
+            plan = get_code_plan(vip_key, 3 if vip_key == "gold" else days)
+            # keep original plan label for revenue, expiry uses days_left
+            grant_vip(tid, vip_key, plan, days, "RESTORE", paid_usd=paid)
+            send(chat_id, f"✅ Restored {tid} - {vip_key} - {days} days left - ${paid}"); return
         if text.startswith("/gencode") and is_admin:
             parts = text.split()
             if len(parts) < 3: send(chat_id, "Usage:\n`/gencode gold 7 40`\n`/gencode all 30 100`\nLast number = USD cash paid. Use 0 if free."); return
@@ -494,21 +511,30 @@ def checker():
         try:
             subs = load_subs(); now = datetime.datetime.now(); changed = False
             for uid, info in list(subs.items()):
+                real_id = str(info.get("chat_id") or uid.split("_")[0])
                 exp = datetime.datetime.fromisoformat(info["expiry"]); seconds_left = (exp - now).total_seconds()
-                vip_name = VIPS.get(info.get("vip", ""), {}).get("name", info.get("vip", "VIP")); client_str = format_client(info, uid)
+                vip_name = VIPS.get(info.get("vip", ""), {}).get("name", info.get("vip", "VIP")); client_str = format_client(info, real_id)
                 if not info.get("notified_30min") and 0 < seconds_left <= 1800:
                     send(ADMIN_ID, f"⚠️ *VIP EXPIRING IN 30 MIN*\n👤 {client_str}\n🎫 {vip_name}\n📋 {info.get('plan')}\n💵 ${info.get('usd', info.get('eur',0))} USD")
                     info["notified_30min"] = True; changed = True
                 if not info.get("reminded") and 0 < seconds_left < 86400:
-                    send(int(uid), f"⏰ *Reminder:* Your VIP expires *TOMORROW* ({exp.strftime('%d %b %Y')}). Renew now!\n\n👇 Click /start"); info["reminded"] = True; changed = True
+                    send(int(real_id), f"⏰ *Reminder:* Your {vip_name} expires *TOMORROW* ({exp.strftime('%d %b %Y')}). Renew now!\n\n👇 Click /start"); info["reminded"] = True; changed = True
                 if now > exp:
+                    # Only kick if no other active record covers same channel
+                    other_groups = set()
+                    for k2, v2 in subs.items():
+                        if k2 != uid and str(v2.get("chat_id") or k2.split("_")[0]) == real_id:
+                            try:
+                                if datetime.datetime.fromisoformat(v2["expiry"]) > now: other_groups.update(str(x) for x in v2.get("groups", []))
+                            except: pass
                     for gid in info.get("groups",[]):
-                        api("banChatMember", {"chat_id": int(gid), "user_id": int(uid)}); api("unbanChatMember", {"chat_id": int(gid), "user_id": int(uid)})
+                        if str(gid) in other_groups: continue
+                        api("banChatMember", {"chat_id": int(gid), "user_id": int(real_id)}); api("unbanChatMember", {"chat_id": int(gid), "user_id": int(real_id)})
                     churned = load_churned()
                     amount = info.get("usd", info.get("eur") or get_price(info.get("plan","")))
-                    churned.append({"chat_id": uid, "username": info.get("username",""), "vip": info.get("vip",""), "plan": info.get("plan",""), "eur": amount, "usd": amount, "paid_at": info.get("paid_at",""), "expiry": info.get("expiry",""), "churned_at": now.isoformat(), "month": now.strftime("%Y-%m"), "source": info.get("source","")})
+                    churned.append({"chat_id": real_id, "username": info.get("username",""), "vip": info.get("vip",""), "plan": info.get("plan",""), "eur": amount, "usd": amount, "paid_at": info.get("paid_at",""), "expiry": info.get("expiry",""), "churned_at": now.isoformat(), "month": now.strftime("%Y-%m"), "source": info.get("source","")})
                     save_churned(churned)
-                    send(int(uid), "❌ Your VIP has expired. Message admin to renew.\n\n👇 Click /start")
+                    send(int(real_id), f"❌ Your {vip_name} has expired. Message admin to renew.\n\n👇 Click /start")
                     send(ADMIN_ID, f"❌ *VIP REMOVED*\n👤 {client_str}\n🎫 {vip_name}\n📋 {info.get('plan')}\n💵 ${amount} USD")
                     del subs[uid]; changed = True
             if changed: save_subs(subs)
@@ -524,16 +550,18 @@ def admin_dashboard():
     if request.args.get("key") != DASH_KEY: return "❌ Unauthorized", 403
     subs = load_subs(); users = load_users(); churned = load_churned(); now = datetime.datetime.now()
     total_users = len(users)
-    paid_ids = set(str(u) for u in subs.keys()) | set(str(c.get("chat_id")) for c in churned if c.get("chat_id"))
+    paid_ids = set(str(u).split("_")[0] for u in subs.keys()) | set(str(c.get("chat_id")) for c in churned if c.get("chat_id"))
     total_paid = len(paid_ids)
     active = expired_soon = revenue = revenue_cash = revenue_code_value = today_paid = 0
+    active_clients = set()
     by_vip = {"gold":0,"single":0,"classic":0,"all":0}; by_vip_rev = {"gold":0,"single":0,"classic":0,"all":0}
     rows = ""
     for uid, info in sorted(subs.items(), key=lambda x: x[1].get("paid_at",""), reverse=True):
+        real_id = str(info.get("chat_id") or str(uid).split("_")[0])
         try: exp = datetime.datetime.fromisoformat(info["expiry"])
         except: exp = now
         is_active = exp > now
-        if is_active: active += 1
+        if is_active: active += 1; active_clients.add(real_id)
         if is_active and (exp-now).total_seconds() < 86400: expired_soon += 1
         usd = info.get("usd", info.get("eur") or get_price(info.get("plan","")))
         revenue += usd
@@ -543,7 +571,7 @@ def admin_dashboard():
         by_vip_rev[info.get("vip","")] = by_vip_rev.get(info.get("vip",""),0)+usd
         paid_at = info.get("paid_at","")[:10]
         if paid_at == now.strftime("%Y-%m-%d"): today_paid += 1
-        rows += f"<tr><td>@{info.get('username','')}</td><td>{uid}</td><td>{info.get('vip','')}</td><td>{info.get('plan','')}</td><td>${usd}</td><td>{paid_at}</td><td>{exp.strftime('%d %b %Y')}</td><td>{'🟢 ACTIVE' if is_active else '🔴 EXPIRED'}</td><td>{info.get('source','')}</td></tr>"
+        rows += f"<tr><td>@{info.get('username','')}</td><td>{real_id}</td><td>{info.get('vip','')}</td><td>{info.get('plan','')}</td><td>${usd}</td><td>{paid_at}</td><td>{exp.strftime('%d %b %Y')}</td><td>{'🟢 ACTIVE' if is_active else '🔴 EXPIRED'}</td><td>{info.get('source','')}</td></tr>"
     for c in churned:
         usd = c.get("usd", c.get("eur") or get_price(c.get("plan","")))
         revenue += usd
@@ -561,8 +589,8 @@ def admin_dashboard():
     <body><h1>👑 Daily98 - Admin Dashboard USD</h1><p>Updated: {now.strftime('%d %b %Y %H:%M')} | <a href='/admin?key={DASH_KEY}' style='color:#FFD700'>Refresh</a></p>
     <div class='cards'>
     <div class='card'>Total Started Bot<br><b>{total_users}</b></div>
-    <div class='card'>Total Paid (All Time)<br><b>{total_paid}</b><br>{active} active + {len(churned)} churned</div>
-    <div class='card'>Active VIP Now<br><b>{active}</b></div>
+    <div class='card'>Total Paid (All Time)<br><b>{total_paid}</b><br>{len(active_clients)} active clients + {len(churned)} churned records</div>
+    <div class='card'>Active VIP Records<br><b>{active}</b><br>{len(active_clients)} clients</div>
     <div class='card'>Expiring in 24h<br><b>{expired_soon}</b></div>
     <div class='card'>Never Paid<br><b>{never_paid}</b></div>
     <div class='card'>Conversion<br><b>{conv}%</b></div>
@@ -575,10 +603,10 @@ def admin_dashboard():
     <div class='card'>Total Churned<br><b>{len(churned)}</b></div>
     <div class='card'>Churn Rate<br><b>{churn_rate}%</b></div></div>
     <h2>💰 Revenue by Plan USD (All Time)</h2><div class='cards'>
-    <div class='card'>🥇 GOLD<br><b>{by_vip.get('gold',0)} clients</b><br>${by_vip_rev.get('gold',0)}</div>
-    <div class='card'>🥈 SINGLE<br><b>{by_vip.get('single',0)} clients</b><br>${by_vip_rev.get('single',0)}</div>
-    <div class='card'>🥉 CLASSIC<br><b>{by_vip.get('classic',0)} clients</b><br>${by_vip_rev.get('classic',0)}</div>
-    <div class='card'>🔥 ALL 3<br><b>{by_vip.get('all',0)} clients</b><br>${by_vip_rev.get('all',0)}</div></div>
+    <div class='card'>🥇 GOLD<br><b>{by_vip.get('gold',0)} records</b><br>${by_vip_rev.get('gold',0)}</div>
+    <div class='card'>🥈 SINGLE<br><b>{by_vip.get('single',0)} records</b><br>${by_vip_rev.get('single',0)}</div>
+    <div class='card'>🥉 CLASSIC<br><b>{by_vip.get('classic',0)} records</b><br>${by_vip_rev.get('classic',0)}</div>
+    <div class='card'>🔥 ALL 3<br><b>{by_vip.get('all',0)} records</b><br>${by_vip_rev.get('all',0)}</div></div>
     <h2>📋 Active Paid Clients</h2>
     <input placeholder='Search...' onkeyup="let q=this.value.toLowerCase();document.querySelectorAll('tbody tr').forEach(r=>r.style.display=r.innerText.toLowerCase().includes(q)?'':'none')">
     <table><thead><tr><th>Username</th><th>Chat ID</th><th>VIP</th><th>Plan</th><th>Paid $</th><th>Paid Date</th><th>Expiry</th><th>Status</th><th>Source</th></tr></thead><tbody>{rows}</tbody></table>
