@@ -136,8 +136,6 @@ def get_usdt_price(plan):
     usd = get_price(plan)
     return usd, 1.0, usd
 
-def usd_to_usd(usd): return float(usd)
-
 def usdt_text(plan):
     usdt_price, rate, usd = get_usdt_price(plan)
     return f"💎 *CRYPTO USDT (TRC20)*\n\n💰 *SEND EXACTLY: {usdt_price} USDT*\nPlan: {plan}\nRate: 1 USD = 1 USDT\nSo ${usd} = {usdt_price} USDT\n\n📷 *Scan QR above* or copy address below:\n`{USDT}`\nNetwork: TRC20 - NOT Binance Pay, send on-chain\n\n*AUTOMATIC:* Send BOTH here:\n1️⃣ Screenshot of payment\n2️⃣ Transaction Hash (TXID)\n\nBot will verify + approve you instantly.\n\n👇 Click /start to view menu"
@@ -571,13 +569,20 @@ def home(): return "Bot is running!"
 @app.route("/admin")
 def admin_dashboard():
     if request.args.get("key") != DASH_KEY: return "❌ Unauthorized", 403
+    YEAR = request.args.get("year", "2027")
+    if YEAR not in ["2026", "2027"]: YEAR = "2027"
     subs = load_subs(); users = load_users(); churned = load_churned(); now = datetime.datetime.now()
-    total_users = len(users)
-    paid_ids = set(str(u).split("_")[0] for u in subs.keys()) | set(str(c.get("chat_id")) for c in churned if c.get("chat_id"))
+    def in_year(d): return str(d or "").startswith(YEAR)
+    subs_y = {k:v for k,v in subs.items() if in_year(v.get("paid_at"))}
+    churned_y = [c for c in churned if in_year(c.get("paid_at")) or in_year(c.get("churned_at"))]
+    users_y = {k:v for k,v in users.items() if in_year(v.get("first_seen"))}
+    total_users = len(users_y)
+    paid_ids = set(str(v.get("chat_id") or str(k).split("_")[0]) for k,v in subs_y.items()) | set(str(c.get("chat_id")) for c in churned_y if c.get("chat_id") and in_year(c.get("paid_at")))
     total_paid = len(paid_ids)
-    active = expired_soon = revenue = revenue_cash = revenue_code_value = today_paid = 0
+    active = expired_soon = revenue = today_paid = 0
     active_clients = set()
     by_vip = {"gold":0,"single":0,"classic":0,"all":0}; by_vip_rev = {"gold":0,"single":0,"classic":0,"all":0}
+    monthly = {f"{YEAR}-{m:02d}": {"rev":0,"count":0} for m in range(1,13)}
     rows = ""
     for uid, info in sorted(subs.items(), key=lambda x: x[1].get("paid_at",""), reverse=True):
         real_id = str(info.get("chat_id") or str(uid).split("_")[0])
@@ -586,55 +591,56 @@ def admin_dashboard():
         is_active = exp > now
         if is_active: active += 1; active_clients.add(real_id)
         if is_active and (exp-now).total_seconds() < 86400: expired_soon += 1
-        usd = info.get("usd", info.get("eur") or get_price(info.get("plan","")))
-        revenue += usd
-        if info.get("source") == "CODE" and not usd: revenue_code_value += usd
-        else: revenue_cash += usd
-        by_vip[info.get("vip","")] = by_vip.get(info.get("vip",""),0)+1
-        by_vip_rev[info.get("vip","")] = by_vip_rev.get(info.get("vip",""),0)+usd
+        usd = info.get("usd", info.get("eur") or get_price(info.get("plan",""))) or 0
         paid_at = info.get("paid_at","")[:10]
-        if paid_at == now.strftime("%Y-%m-%d"): today_paid += 1
+        if in_year(paid_at):
+            revenue += usd
+            by_vip[info.get("vip","")] = by_vip.get(info.get("vip",""),0)+1
+            by_vip_rev[info.get("vip","")] = by_vip_rev.get(info.get("vip",""),0)+usd
+            mk = paid_at[:7]
+            if mk in monthly: monthly[mk]["rev"] += usd; monthly[mk]["count"] += 1
+            if paid_at == now.strftime("%Y-%m-%d"): today_paid += 1
         rows += f"<tr><td>@{info.get('username','')}</td><td>{real_id}</td><td>{info.get('vip','')}</td><td>{info.get('plan','')}</td><td>${usd}</td><td>{paid_at}</td><td>{exp.strftime('%d %b %Y')}</td><td>{'🟢 ACTIVE' if is_active else '🔴 EXPIRED'}</td><td>{info.get('source','')}</td></tr>"
-    for c in churned:
-        usd = c.get("usd", c.get("eur") or get_price(c.get("plan","")))
+    for c in churned_y:
+        if not in_year(c.get("paid_at")): continue
+        usd = c.get("usd", c.get("eur") or get_price(c.get("plan",""))) or 0
         revenue += usd
-        if c.get("source") == "CODE" and not usd: revenue_code_value += usd
-        else: revenue_cash += usd
         by_vip[c.get("vip","")] = by_vip.get(c.get("vip",""),0)+1
         by_vip_rev[c.get("vip","")] = by_vip_rev.get(c.get("vip",""),0)+usd
-    never_paid = max(total_users-total_paid,0); conv = round(total_paid/total_users*100,1) if total_users else 0
-    this_month = now.strftime("%Y-%m"); last_month = (now.replace(day=1)-datetime.timedelta(days=1)).strftime("%Y-%m")
-    churn_this = [c for c in churned if c.get("month")==this_month]; churn_last = [c for c in churned if c.get("month")==last_month]
+        mk = str(c.get("paid_at"))[:7]
+        if mk in monthly: monthly[mk]["rev"] += usd; monthly[mk]["count"] += 1
+    conv = round(total_paid/total_users*100,1) if total_users else 0
+    churn_this = [c for c in churned_y if str(c.get("churned_at",""))[:7]==now.strftime("%Y-%m")]
     churn_value_this = sum(c.get("usd", c.get("eur",0)) or 0 for c in churn_this)
-    churn_rate = round(len(churn_this)/(active+len(churn_this))*100,1) if active+len(churn_this) else 0
-    churn_rows = "".join(f"<tr><td>@{c.get('username','')}</td><td>{c.get('chat_id','')}</td><td>{c.get('vip','')}</td><td>{c.get('plan','')}</td><td>${c.get('usd',c.get('eur',0))}</td><td>{c.get('month','')}</td><td>{str(c.get('churned_at',''))[:10]}</td></tr>" for c in sorted(churned, key=lambda x: x.get("churned_at",""), reverse=True))
-    return f"""<html><head><title>Daily98 Admin</title><meta name='viewport' content='width=device-width, initial-scale=1'><style>body{{font-family:Arial;background:#111;color:#fff;padding:20px}}h1{{color:#FFD700}}.cards{{display:flex;gap:12px;flex-wrap:wrap}}.card{{background:#222;padding:16px;border-radius:12px;min-width:160px}}.card b{{font-size:28px;color:#FFD700}}table{{width:100%;border-collapse:collapse;margin-top:20px;background:#222}}th,td{{padding:10px;border-bottom:1px solid #444;text-align:left;font-size:13px}}th{{color:#FFD700}}input{{padding:8px;width:300px;border-radius:8px;border:0}}</style></head>
-    <body><h1>👑 Daily98 - Admin Dashboard USD</h1><p>Updated: {now.strftime('%d %b %Y %H:%M')} | <a href='/admin?key={DASH_KEY}' style='color:#FFD700'>Refresh</a></p>
+    month_names = ["January","February","March","April","May","June","July","August","September","October","November","December"]
+    month_rows = "".join(f"<tr><td>{month_names[m-1]} {YEAR}</td><td>{monthly[f'{YEAR}-{m:02d}']['count']}</td><td><b>${monthly[f'{YEAR}-{m:02d}']['rev']}</b></td></tr>" for m in range(1,13))
+    churn_rows = "".join(f"<tr><td>@{c.get('username','')}</td><td>{c.get('chat_id','')}</td><td>{c.get('vip','')}</td><td>{c.get('plan','')}</td><td>${c.get('usd',c.get('eur',0))}</td><td>{str(c.get('churned_at',''))[:10]}</td></tr>" for c in sorted(churned_y, key=lambda x: x.get("churned_at",""), reverse=True))
+    return f"""<html><head><title>Daily98 Admin {YEAR}</title><meta name='viewport' content='width=device-width, initial-scale=1'><style>body{{font-family:Arial;background:#111;color:#fff;padding:20px}}h1{{color:#FFD700}}.cards{{display:flex;gap:12px;flex-wrap:wrap}}.card{{background:#222;padding:16px;border-radius:12px;min-width:160px}}.card b{{font-size:28px;color:#FFD700}}table{{width:100%;border-collapse:collapse;margin-top:20px;background:#222}}th,td{{padding:10px;border-bottom:1px solid #444;text-align:left;font-size:13px}}th{{color:#FFD700}}input{{padding:8px;width:300px;border-radius:8px;border:0}}a.btn{{background:#FFD700;color:#000;padding:8px 16px;border-radius:8px;text-decoration:none;font-weight:bold}}</style></head>
+    <body><h1>👑 Daily98 - Admin Dashboard {YEAR}</h1>
+    <p><a class='btn' href='/admin?key={DASH_KEY}&year=2027'>2027</a> <a class='btn' href='/admin?key={DASH_KEY}&year=2026'>2026</a> <a class='btn' href='/admin?key={DASH_KEY}&year={YEAR}'>Refresh</a></p>
+    <p>Counting {YEAR} only | Updated: {now.strftime('%d %b %Y %H:%M')}</p>
     <div class='cards'>
-    <div class='card'>Total Started Bot<br><b>{total_users}</b></div>
-    <div class='card'>Total Paid (All Time)<br><b>{total_paid}</b><br>{len(active_clients)} active clients + {len(churned)} churned records</div>
+    <div class='card'>Started Bot {YEAR}<br><b>{total_users}</b></div>
+    <div class='card'>Paid Clients {YEAR}<br><b>{total_paid}</b></div>
     <div class='card'>Active VIP Records<br><b>{active}</b><br>{len(active_clients)} clients</div>
     <div class='card'>Expiring in 24h<br><b>{expired_soon}</b></div>
-    <div class='card'>Never Paid<br><b>{never_paid}</b></div>
-    <div class='card'>Conversion<br><b>{conv}%</b></div>
-    <div class='card'>Total Cash Revenue USD<br><b>${revenue_cash}</b></div>
-    <div class='card'>Free Code Value USD<br><b>${revenue_code_value}</b></div>
-    <div class='card'>Total Value USD<br><b>${revenue}</b></div>
+    <div class='card'>Conversion {YEAR}<br><b>{conv}%</b></div>
+    <div class='card'>💰 Revenue {YEAR} USD<br><b>${revenue}</b></div>
     <div class='card'>Paid Today<br><b>{today_paid}</b></div>
     <div class='card'>🔴 Churned This Month<br><b>{len(churn_this)}</b><br>${churn_value_this} lost</div>
-    <div class='card'>Churned Last Month<br><b>{len(churn_last)}</b></div>
-    <div class='card'>Total Churned<br><b>{len(churned)}</b></div>
-    <div class='card'>Churn Rate<br><b>{churn_rate}%</b></div></div>
-    <h2>💰 Revenue by Plan USD (All Time)</h2><div class='cards'>
-    <div class='card'>🥇 GOLD<br><b>{by_vip.get('gold',0)} records</b><br>${by_vip_rev.get('gold',0)}</div>
-    <div class='card'>🥈 SINGLE<br><b>{by_vip.get('single',0)} records</b><br>${by_vip_rev.get('single',0)}</div>
-    <div class='card'>🥉 CLASSIC<br><b>{by_vip.get('classic',0)} records</b><br>${by_vip_rev.get('classic',0)}</div>
-    <div class='card'>🔥 ALL 3<br><b>{by_vip.get('all',0)} records</b><br>${by_vip_rev.get('all',0)}</div></div>
+    <div class='card'>Total Churned {YEAR}<br><b>{len(churned_y)}</b></div></div>
+    <h2>📅 Monthly Revenue {YEAR}</h2>
+    <table><thead><tr><th>Month</th><th>Payments</th><th>Revenue USD</th></tr></thead><tbody>{month_rows}<tr><td><b>TOTAL {YEAR}</b></td><td><b>{sum(v['count'] for v in monthly.values())}</b></td><td><b>${revenue}</b></td></tr></tbody></table>
+    <h2>💰 Revenue by Plan {YEAR}</h2><div class='cards'>
+    <div class='card'>🥇 GOLD<br><b>{by_vip.get('gold',0)} payments</b><br>${by_vip_rev.get('gold',0)}</div>
+    <div class='card'>🥈 SINGLE<br><b>{by_vip.get('single',0)} payments</b><br>${by_vip_rev.get('single',0)}</div>
+    <div class='card'>🥉 CLASSIC<br><b>{by_vip.get('classic',0)} payments</b><br>${by_vip_rev.get('classic',0)}</div>
+    <div class='card'>🎆 ALL 3<br><b>{by_vip.get('all',0)} payments</b><br>${by_vip_rev.get('all',0)}</div></div>
     <h2>📋 Active Paid Clients</h2>
     <input placeholder='Search...' onkeyup="let q=this.value.toLowerCase();document.querySelectorAll('tbody tr').forEach(r=>r.style.display=r.innerText.toLowerCase().includes(q)?'':'none')">
     <table><thead><tr><th>Username</th><th>Chat ID</th><th>VIP</th><th>Plan</th><th>Paid $</th><th>Paid Date</th><th>Expiry</th><th>Status</th><th>Source</th></tr></thead><tbody>{rows}</tbody></table>
-    <h2>🔴 Churned Members</h2>
-    <table><thead><tr><th>Username</th><th>Chat ID</th><th>VIP</th><th>Plan</th><th>Value $</th><th>Month</th><th>Churned</th></tr></thead><tbody>{churn_rows}</tbody></table>
+    <h2>🔴 Churned Members {YEAR}</h2>
+    <table><thead><tr><th>Username</th><th>Chat ID</th><th>VIP</th><th>Plan</th><th>Value $</th><th>Churned</th></tr></thead><tbody>{churn_rows}</tbody></table>
     </body></html>"""
 
 @app.route("/paypal-webhook", methods=["POST"])
