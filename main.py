@@ -328,6 +328,31 @@ def grant_vip(chat_id, vip_key, plan, days, source="CODE", username="", paid_usd
     send(chat_id, f"✅ *Payment Approved!* Welcome 👑\n\nPlan: *{plan}*\nExpires: *{expiry.strftime('%d %b %Y')}* ({days} days)\n\n👉 *JOIN VIP CHANNEL HERE:*\n{links_text}\n\nYou'll get a reminder 1 day before expiry.\n\n👇 Click /start to view menu")
     return expiry
 
+def remove_vip(chat_id, vip_key):
+    subs = load_subs(); removed = []
+    keys = [k for k in list(subs.keys()) if k == str(chat_id) or k.startswith(f"{chat_id}_")]
+    if vip_key != "all":
+        keys = [k for k in keys if k == f"{chat_id}_{vip_key}" or subs.get(k, {}).get("vip") == vip_key]
+    groups = set()
+    for k in keys:
+        info = subs.get(k, {})
+        for gid in info.get("groups", []): groups.add(str(gid))
+        removed.append(f"{info.get('vip','')} - {info.get('plan','')}")
+        del subs[k]
+    if not groups:
+        groups = set(str(x) for x in get_groups_for_vip(vip_key if vip_key != "all" else "all"))
+    # keep groups still needed by other active subs of same user
+    keep = set()
+    for k, v in subs.items():
+        if str(v.get("chat_id") or k.split("_")[0]) == str(chat_id):
+            for gid in v.get("groups", []): keep.add(str(gid))
+    for gid in groups:
+        if gid in keep: continue
+        api("banChatMember", {"chat_id": int(gid), "user_id": int(chat_id)})
+        api("unbanChatMember", {"chat_id": int(gid), "user_id": int(chat_id)})
+    save_subs(subs)
+    return removed
+
 def notify_code_redeemed(code, chat_id, username, info, expiry):
     vip_name = VIPS.get(info.get("vip", ""), {}).get("name", info.get("vip", "VIP"))
     paid = info.get("paid_usd", get_price(info.get("plan","")))
@@ -389,6 +414,24 @@ def handle_update(upd):
         if text == "/paypal_test" and is_admin:
             tok, err = paypal_get_token_debug()
             send(chat_id, f"✅ *PayPal CONNECTED!*\nMODE={PAYPAL_MODE}" if tok else f"❌ *PayPal FAILED:*\n{err}"); return
+        if text.startswith("/add") and is_admin:
+            p = text.split()
+            if len(p) < 5: send(chat_id, "Usage: `/add 6050334987 all 30 99`\nchat_id vip days cash_paid\nvip = gold / single / classic / all"); return
+            try: tid, vip_key, days, paid = int(p[1]), p[2].lower(), int(p[3]), int(p[4])
+            except: send(chat_id, "❌ Example: `/add 6050334987 all 30 99`"); return
+            if vip_key not in VIPS: send(chat_id, "❌ VIP must be: gold / single / classic / all"); return
+            plan = get_code_plan(vip_key, days)
+            expiry = grant_vip(tid, vip_key, plan, days, "MANUAL-ADD", paid_usd=paid)
+            send(chat_id, f"✅ *MANUALLY ADDED*\n👤 `{tid}`\n🎫 {VIPS[vip_key]['name']}\n📋 {plan}\n💵 ${paid} USD\n📅 Expires: {expiry.strftime('%d %b %Y')}"); return
+        if text.startswith("/remove") and is_admin:
+            p = text.split()
+            if len(p) < 3: send(chat_id, "Usage: `/remove 6050334987 all`\nchat_id vip\nvip = gold / single / classic / all"); return
+            try: tid, vip_key = int(p[1]), p[2].lower()
+            except: send(chat_id, "❌ Example: `/remove 6050334987 all`"); return
+            if vip_key not in VIPS: send(chat_id, "❌ VIP must be: gold / single / classic / all"); return
+            removed = remove_vip(tid, vip_key)
+            send(tid, "❌ Your VIP access has been removed by Admin. Contact @daily98admin if this is a mistake.\n\n👇 Click /start to view menu")
+            send(chat_id, f"✅ *REMOVED*\n👤 `{tid}`\n🎫 {vip_key}\nRemoved records: {', '.join(removed) if removed else 'none found, kicked from channels anyway'}"); return
         if text.startswith("/restore") and is_admin:
             p = text.split()
             if len(p) < 5: send(chat_id, "Usage: `/restore 6050334987 gold 2 20`\nchat_id vip days_left cash_paid"); return
