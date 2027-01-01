@@ -35,13 +35,19 @@ CARD_LINKS = {
     ("single", 1): "https://premiumpay.pro/o/value_single_vip_1_month_80eur_2d655b",
     ("classic", 0): "https://premiumpay.pro/o/classic_vip_1_week_82cf78",
     ("classic", 1): "https://premiumpay.pro/o/classic_vip_1_month_3b16be",
-    ("all", 0): "https://premiumpay.pro/o/all_vip_1_week_3a1055",
-    ("all", 1): "https://premiumpay.pro/o/all_vip_1_month_e029ef",
+    ("all", 0): "https://premiumpay.pro/o/new_year_offer_1_month_all_99_8276fc",
+    ("all", 1): "https://premiumpay.pro/o/all_vip_1_week_3a1055",
+    ("all", 2): "https://premiumpay.pro/o/all_vip_1_month_e029ef",
 }
 
 WELCOME = """👑 *WELCOME TO DAILY98 VIP* 👑
 
 The home of Banker Tickets & High-Value Singles.
+
+🎆 *NEW YEAR OFFER 2027* 🎆
+🔥 *ALL 3 VIPs 1 MONTH - $99* (was $150)
+⏰ Offer ends 03.01.2027
+📅 7 DAYS PLAN for each VIP starts 02.01.2027
 
 🥇 *GOLD VIP* - 2-5 Odds Daily
 🥈 *VALUE SINGLE VIP* - 1 Match A Day
@@ -96,7 +102,7 @@ VIPS = {
     "gold": {"name": "🥇 GOLD VIP - BANKER TICKET", "desc": "2-5 Odds Daily.", "plans": ["3 Days - $20", "1 Week - $40", "1 Month - $100"], "bold": "*GOLD VIP*"},
     "single": {"name": "🥈 VALUE SINGLE VIP", "desc": "1 Match A Day.", "plans": ["1 Week - $35", "1 Month - $80"], "bold": "*VALUE SINGLE VIP*"},
     "classic": {"name": "🥉 CLASSIC VIP - USA SPORTS", "desc": "NBA, MLB & NHL - 2+ Odds Daily.", "plans": ["1 Week - $30", "1 Month - $70"], "bold": "*CLASSIC VIP*"},
-    "all": {"name": "🔥 BEST VALUE - ALL 3 PLANS", "desc": "Gold + Single + Classic.", "plans": ["1 Week - $69 (Save $36)", "1 Month - $150 (Save $100)"], "bold": "*ALL 3 PLANS*"},
+    "all": {"name": "🎆 NEW YEAR OFFER - ALL 3 VIPs $99", "desc": "Gold + Value Single + Classic. 7 Days Plan starts 02.01.2027. Offer ends 03.01.2027, then back to $150.", "plans": ["🎆 New Year Offer 1 Month - $99 (was $150)", "1 Week - $69 (Save $36)", "1 Month - $150 (Save $100)"], "bold": "*🎆 NEW YEAR OFFER - ALL 3 VIPs*"},
 }
 
 CODE_PRICE_MAP = {
@@ -104,7 +110,7 @@ CODE_PRICE_MAP = {
     ("gold", 30): "1 Month - $100", ("gold", 70): "70 Days - $180",
     ("single", 7): "1 Week - $35", ("single", 30): "1 Month - $80",
     ("classic", 7): "1 Week - $30", ("classic", 30): "1 Month - $70",
-    ("all", 7): "1 Week - $69 (Save $36)", ("all", 30): "1 Month - $150 (Save $100)",
+    ("all", 7): "1 Week - $69 (Save $36)", ("all", 30): "🎆 New Year Offer 1 Month - $99 (was $150)",
 }
 
 def get_code_plan(vip_key, days):
@@ -224,7 +230,7 @@ def send(chat_id, text, keyboard=None):
     return r
 
 def send_bottom_menu(chat_id):
-    bottom = {"keyboard": [[{"text": "📋 Plans"}, {"text": "📊 Status"}], [{"text": "🎟️ Redeem Code"}, {"text": "📚 Archives"}], [{"text": "🆘 Support"}]], "resize_keyboard": True, "is_persistent": True}
+    bottom = {"keyboard": [[{"text": "🎆 New Year Offer $99"}], [{"text": "📋 Plans"}, {"text": "📊 Status"}], [{"text": "🎟️ Redeem Code"}, {"text": "📚 Archives"}], [{"text": "🆘 Support"}]], "resize_keyboard": True, "is_persistent": True}
     api("sendMessage", {"chat_id": chat_id, "text": "👇 Use the menu below anytime:", "reply_markup": bottom})
 
 def send_with_bottom_menu(chat_id, text, keyboard=None):
@@ -247,10 +253,10 @@ def edit(chat_id, msg_id, text, keyboard=None):
 
 def vip_keyboard():
     return [
+        [{"text": f"🎆 {VIPS['all']['name']}", "callback_data": "vip_all"}],
         [{"text": f"🟡 {VIPS['gold']['name']}", "callback_data": "vip_gold"}],
         [{"text": f"🔵 {VIPS['single']['name']}", "callback_data": "vip_single"}],
         [{"text": f"🟢 {VIPS['classic']['name']}", "callback_data": "vip_classic"}],
-        [{"text": f"🟤 {VIPS['all']['name']}", "callback_data": "vip_all"}],
         [{"text": "📚 VIP Archives - Past Wins & Proof", "callback_data": "archives"}],
     ]
 
@@ -366,6 +372,11 @@ def handle_update(upd):
         track_user(chat_id, username)
         has_photo = "photo" in msg; has_doc = "document" in msg
         is_admin = str(chat_id) == str(ADMIN_ID)
+        if text in ["🎆 New Year Offer $99", "New Year Offer"]:
+            user_state[chat_id] = {"vip": "all", "username": username}
+            vip = VIPS["all"]
+            txt = f"{vip['bold']}\n{vip['desc']}\n\n💰 *PRICE LIST USD:*\n" + "".join(f"• {p}\n" for p in vip["plans"]) + "\nChoose duration:"
+            send(chat_id, txt, plans_keyboard("all")); return
         if text in ["📋 Plans", "Plans"]:
             user_state[chat_id] = {"username": username} if username else {}
             send_with_bottom_menu(chat_id, WELCOME, vip_keyboard()); return
@@ -390,7 +401,7 @@ def handle_update(upd):
             send(chat_id, f"✅ Restored {tid} - {vip_key} - {days} days left - ${paid}"); return
         if text.startswith("/gencode") and is_admin:
             parts = text.split()
-            if len(parts) < 3: send(chat_id, "Usage:\n`/gencode gold 7 40`\n`/gencode all 30 100`\nLast number = USD cash paid. Use 0 if free."); return
+            if len(parts) < 3: send(chat_id, "Usage:\n`/gencode gold 7 40`\n`/gencode all 30 99`\nLast number = USD cash paid. Use 0 if free."); return
             vip_key = parts[1].lower()
             if vip_key not in VIPS: send(chat_id, "❌ VIP must be: gold / single / classic / all"); return
             try: days = int(parts[2])
