@@ -341,7 +341,6 @@ def remove_vip(chat_id, vip_key):
         del subs[k]
     if not groups:
         groups = set(str(x) for x in get_groups_for_vip(vip_key if vip_key != "all" else "all"))
-    # keep groups still needed by other active subs of same user
     keep = set()
     for k, v in subs.items():
         if str(v.get("chat_id") or k.split("_")[0]) == str(chat_id):
@@ -430,7 +429,7 @@ def handle_update(upd):
             except: send(chat_id, "❌ Example: `/remove 6050334987 all`"); return
             if vip_key not in VIPS: send(chat_id, "❌ VIP must be: gold / single / classic / all"); return
             removed = remove_vip(tid, vip_key)
-            send(tid, "❌ Your VIP access has been removed by Admin. Contact @daily98admin if this is a mistake.\n\n👇 Click /start to view menu")
+            send(tid, "❌ Removed by Daily98Payments Bot 😅\n\nYour VIP access has been removed. Contact @daily98admin if this is a mistake.\n\n👇 Click /start to view menu")
             send(chat_id, f"✅ *REMOVED*\n👤 `{tid}`\n🎫 {vip_key}\nRemoved records: {', '.join(removed) if removed else 'none found, kicked from channels anyway'}"); return
         if text.startswith("/restore") and is_admin:
             p = text.split()
@@ -598,7 +597,7 @@ def checker():
                     amount = info.get("usd", info.get("eur") or get_price(info.get("plan","")))
                     churned.append({"chat_id": real_id, "username": info.get("username",""), "vip": info.get("vip",""), "plan": info.get("plan",""), "eur": amount, "usd": amount, "paid_at": info.get("paid_at",""), "expiry": info.get("expiry",""), "churned_at": now.isoformat(), "month": now.strftime("%Y-%m"), "source": info.get("source","")})
                     save_churned(churned)
-                    send(int(real_id), f"❌ Your {vip_name} has expired. Message admin to renew.\n\n👇 Click /start")
+                    send(int(real_id), f"❌ Removed by Daily98Payments Bot 😅\n\nYour {vip_name} has expired. Message admin to renew.\n\n👇 Click /start")
                     send(ADMIN_ID, f"❌ *VIP REMOVED*\n👤 {client_str}\n🎫 {vip_name}\n📋 {info.get('plan')}\n💵 ${amount} USD")
                     del subs[uid]; changed = True
             if changed: save_subs(subs)
